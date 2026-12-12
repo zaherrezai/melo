@@ -15,4 +15,5 @@ export interface Project {
   draft: Pattern; // the pattern being edited in Studio
   draftSourceId: string | null; // set when the draft edits an existing pattern
   masterPlugins?: PluginSlot[]; // effects on the whole song, last in the chain
+  songBars?: number; // length of the Arrange canvas (it also grows to fit the clips)
 }

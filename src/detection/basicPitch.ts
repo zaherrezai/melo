@@ -4,6 +4,7 @@ import type { Note } from '../models';
 import { BEATS_PER_BAR, MAX_BARS, uid } from '../models';
 import { trackPitch } from './pitchTrack';
 import { MAX_SONG_SECONDS } from './limits';
+import { MIN_AMPLITUDE, defaultDetectSettings, type DetectSettings } from './settings';
 
 /**
  * Hum -> notes. First a single-voice pitch tracker made for humming (pitchTrack.ts);
@@ -13,7 +14,6 @@ import { MAX_SONG_SECONDS } from './limits';
 
 const MODEL_RATE = 22050;
 const GRID = 0.25; // beats (sixteenth note)
-const MIN_AMPLITUDE = 0.12;
 const TRACK_RATE = 16000;
 const VOICE_MIN_HZ = 70;
 const VOICE_MAX_HZ = 1100;
@@ -75,23 +75,17 @@ export interface DetectResult {
  *  song       a full song or several instruments -> all notes (chords too)
  *  songMelody a full song -> only its top line (the highest note at each moment)
  */
-export type DetectMode = 'hum' | 'song' | 'songMelody';
+export type { DetectMode, DetectSettings } from './settings';
 
+const FRAME_MS = (256 / MODEL_RATE) * 1000; // one Basic Pitch frame (~11.6 ms)
 
-export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?: (pct: number) => void, mode: DetectMode = 'hum'): Promise<DetectResult> {
-  if (mode !== 'hum') return detectSong(audio, tempo, mode === 'songMelody', onProgress);
-  // 1) Pitch tracker for a single voice (fast, no model download).
-  onProgress?.(0.05);
-  const tracked = trackPitch(await resample(audio, TRACK_RATE));
-  onProgress?.(0.5);
-  const fromTracker = toMelody(tracked, tempo);
-  if (fromTracker.notes.length) {
-    onProgress?.(1);
-    return { ...fromTracker, raw: tracked };
-  }
+/** The raw model output of the last file, so tuning does not run the model again. */
+let cache: { audio: AudioBuffer; from: number; seconds: number; frames: number[][]; onsets: number[][]; contours: number[][] } | null = null;
 
-  // 2) Fallback: Basic Pitch.
-  const resampled = await resample(audio, MODEL_RATE);
+async function modelOutput(audio: AudioBuffer, from: number, seconds: number, onProgress?: (pct: number) => void) {
+  if (cache && cache.audio === audio && cache.from === from && cache.seconds === seconds) return cache;
+  const part = slice(audio, from, seconds);
+  const resampled = await resample(part, MODEL_RATE);
   const frames: number[][] = [];
   const onsets: number[][] = [];
   const contours: number[][] = [];
@@ -104,14 +98,61 @@ export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?
     },
     (p) => onProgress?.(p),
   );
+  cache = { audio, from, seconds, frames, onsets, contours };
+  return cache;
+}
 
-  const events = noteFramesToTime(
-    addPitchBendsToNoteEvents(
-      contours,
-      outputToNotesPoly(frames, onsets, 0.35, 0.2, 8, true, VOICE_MAX_HZ, VOICE_MIN_HZ, true),
-    ),
-  );
-  return { ...toMelody(events, tempo), raw: events };
+function modelNotes(out: { frames: number[][]; onsets: number[][]; contours: number[][] }, s: DetectSettings, voiceOnly: boolean): RawNote[] {
+  const minFrames = Math.max(1, Math.round(s.minNoteMs / FRAME_MS));
+  const poly = voiceOnly
+    ? outputToNotesPoly(out.frames, out.onsets, s.onset, s.frame, minFrames, true, VOICE_MAX_HZ, VOICE_MIN_HZ, true)
+    : outputToNotesPoly(out.frames, out.onsets, s.onset, s.frame, minFrames, true, null, null, true);
+  return noteFramesToTime(addPitchBendsToNoteEvents(out.contours, poly)).filter((e) => e.amplitude >= s.minLoudness);
+}
+
+/** A part of the file: `seconds` long from `from` (the whole rest when seconds is Infinity). */
+function slice(audio: AudioBuffer, from: number, seconds: number): AudioBuffer {
+  const start = Math.max(0, Math.min(audio.length - 1, Math.floor(from * audio.sampleRate)));
+  const length = Math.max(1, Math.min(audio.length - start, Number.isFinite(seconds) ? Math.floor(seconds * audio.sampleRate) : audio.length));
+  if (start === 0 && length === audio.length) return audio;
+  const out = new AudioBuffer({ length, numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate });
+  for (let c = 0; c < audio.numberOfChannels; c++) out.copyToChannel(audio.getChannelData(c).subarray(start, start + length), c);
+  return out;
+}
+
+/** A hum this long should give at least this many notes, else the model is tried too. */
+const MIN_NOTES_PER_SECOND = 0.25;
+
+export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?: (pct: number) => void, settings: DetectSettings = defaultDetectSettings('hum')): Promise<DetectResult> {
+  const s = settings;
+  if (s.mode !== 'hum') {
+    const out = await modelOutput(audio, s.fromSeconds, MAX_SONG_SECONDS, (p) => onProgress?.(p * 0.95));
+    const events = modelNotes(out, s, false);
+    onProgress?.(1);
+    return { ...(s.mode === 'songMelody' ? toTopLine(events, tempo) : toSongNotes(events, tempo)), raw: events };
+  }
+
+  const part = slice(audio, s.fromSeconds, Infinity);
+  let tracked: DetectResult | null = null;
+  if (s.engine === 'tracker') {
+    // 1) Pitch tracker for a single voice (fast, no model download).
+    onProgress?.(0.05);
+    const raw = trackPitch(await resample(part, TRACK_RATE));
+    onProgress?.(0.5);
+    tracked = { ...toMelody(raw, tempo), raw };
+    // Enough notes for the length of the recording: done.
+    if (tracked.notes.length >= Math.max(1, part.duration * MIN_NOTES_PER_SECOND)) {
+      onProgress?.(1);
+      return tracked;
+    }
+  }
+
+  // 2) Basic Pitch (chosen, or the tracker found too little): keep whichever found more.
+  const out = await modelOutput(audio, s.fromSeconds, Infinity, (p) => onProgress?.(0.5 + p * 0.5));
+  const events = modelNotes(out, s, true);
+  const fromModel = { ...toMelody(events, tempo, s.minLoudness), raw: events };
+  onProgress?.(1);
+  return tracked && tracked.notes.length > fromModel.notes.length ? tracked : fromModel;
 }
 
 export interface RawNote {
@@ -122,9 +163,9 @@ export interface RawNote {
 }
 
 /** Keeps one note at a time (humming is a single voice) and snaps to the grid. */
-export function toMelody(events: RawNote[], tempo: number): DetectResult {
+export function toMelody(events: RawNote[], tempo: number, minAmplitude = MIN_AMPLITUDE): DetectResult {
   const beatsPerSec = tempo / 60;
-  const strong = events.filter((e) => e.amplitude >= MIN_AMPLITUDE).sort((a, b) => a.startTimeSeconds - b.startTimeSeconds);
+  const strong = events.filter((e) => e.amplitude >= minAmplitude).sort((a, b) => a.startTimeSeconds - b.startTimeSeconds);
 
   // Remove overlaps: when two notes overlap, keep the louder one.
   const mono: RawNote[] = [];
@@ -171,41 +212,6 @@ function fitBars(notes: Note[]): DetectResult {
 
 // ---------- songs (several instruments) ----------
 
-const SONG_MIN_AMPLITUDE = 0.2;
-
-async function runModel(audio: AudioBuffer, onsetThreshold: number, frameThreshold: number, minFrames: number, onProgress?: (pct: number) => void): Promise<RawNote[]> {
-  const resampled = await resample(audio, MODEL_RATE);
-  const frames: number[][] = [];
-  const onsets: number[][] = [];
-  const contours: number[][] = [];
-  await getModel().evaluateModel(
-    resampled,
-    (f, o, c) => {
-      frames.push(...f);
-      onsets.push(...o);
-      contours.push(...c);
-    },
-    (p) => onProgress?.(p),
-  );
-  return noteFramesToTime(addPitchBendsToNoteEvents(contours, outputToNotesPoly(frames, onsets, onsetThreshold, frameThreshold, minFrames, true, null, null, true)));
-}
-
-/** Cuts a long file to its first MAX_SONG_SECONDS. */
-function firstPart(audio: AudioBuffer): AudioBuffer {
-  if (audio.duration <= MAX_SONG_SECONDS) return audio;
-  const length = Math.floor(MAX_SONG_SECONDS * audio.sampleRate);
-  const out = new AudioBuffer({ length, numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate });
-  for (let c = 0; c < audio.numberOfChannels; c++) out.copyToChannel(audio.getChannelData(c).subarray(0, length), c);
-  return out;
-}
-
-async function detectSong(audio: AudioBuffer, tempo: number, topLineOnly: boolean, onProgress?: (pct: number) => void): Promise<DetectResult> {
-  const part = firstPart(audio);
-  const events = (await runModel(part, 0.5, 0.3, 5, (p) => onProgress?.(p * 0.95))).filter((e) => e.amplitude >= SONG_MIN_AMPLITUDE);
-  onProgress?.(1);
-  const result = topLineOnly ? toTopLine(events, tempo) : toSongNotes(events, tempo);
-  return { ...result, raw: events };
-}
 
 /** All notes (chords too), snapped to the grid; the first note starts the clip. */
 export function toSongNotes(events: RawNote[], tempo: number): DetectResult {

@@ -7,17 +7,18 @@ import { PitchGroup } from '../../components/PitchGroup';
 import { toast } from '../../components/Toast';
 import { t } from '../../i18n';
 import { engine, trackPlays } from '../../audio/engine';
-import { isDrumSound } from '../../audio/instruments';
+import { getSound, isDrumSound } from '../../audio/instruments';
+import { soundName } from '../../i18n/names';
 import presets from '../../audio/presets.json';
-import { store, newTrack, placeWithStudioEffects } from '../../state/store';
-import { BEATS_PER_BAR, defaultEffects, uid, type Clip, type SlideMode, type TrackKind } from '../../models';
-import { effectSliders } from '../studio/StudioPage';
+import { store, newPattern, newTrack, placeWithStudioEffects } from '../../state/store';
+import { BEATS_PER_BAR, DEFAULT_SONG_BARS, MAX_ROWS, MAX_SONG_BARS, defaultEffects, uid, type Clip, type SlideMode, type TrackKind } from '../../models';
+import { SoundShaper } from '../../components/SoundShaper';
+import { IconButton } from '../../components/IconButton';
+import { icon as iconSvg } from '../../components/icons';
 import { ClipView } from './Clip';
 import { TrackView, TRACK_COLORS, trackName } from './Track';
 import { PluginSlots } from '../../components/PluginSlots';
 
-const MIN_BARS = 16;
-const MAX_ROWS = 4;
 const MIN_ROWS = 2;
 const DRAG_THRESHOLD = 4;
 const PITCH_LIMIT = 24;
@@ -36,7 +37,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     const s = store.ui.selection;
     return s?.type === 'clip' ? project().clips.find((c) => c.id === s.id) : undefined;
   };
-  const songBars = () => Math.max(MIN_BARS, ...project().clips.map((c) => c.start + c.length + 4));
+  const songBars = () => Math.min(MAX_SONG_BARS, Math.max(project().songBars ?? DEFAULT_SONG_BARS, ...project().clips.map((c) => c.start + c.length + 4)));
   const patternName = (id: string) => project().patterns.find((p) => p.id === id)?.name ?? '';
 
   // ---- placement helpers ----
@@ -114,7 +115,8 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   function addRow() {
     if (project().tracks.length >= MAX_ROWS) return toast(t('arrange.maxRows'));
     const used = new Set(project().tracks.map((tr) => tr.kind));
-    const kind = (['melody', 'bass', 'row3', 'row4'] as TrackKind[]).find((k) => !used.has(k)) ?? 'row4';
+    // Extra rows take turns with the last two colours.
+    const kind = (['melody', 'bass', 'row3', 'row4'] as TrackKind[]).find((k) => !used.has(k)) ?? (project().tracks.length % 2 ? 'row3' : 'row4');
     const track = newTrack(kind, '');
     store.update((p) => p.tracks.push(track));
     store.setUi({ selection: { type: 'track', id: track.id } });
@@ -173,6 +175,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     const clip = selectedClip();
     const groups: ToolbarGroupDef[] = [
       { id: 'rows', items: [{ id: 'addRow', icon: 'plus', label: t('arrange.addRow'), showLabel: true, onClick: addRow, disabled: project().tracks.length >= MAX_ROWS }] },
+      { id: 'length', low: true, content: [songLengthInput()] },
       PitchGroup(shiftClip, !clip || isDrumSound(project().patterns.find((p) => p.id === clip.patternId)?.presetId ?? '')),
       {
         id: 'repeat',
@@ -193,6 +196,74 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     toolbarHost.replaceChildren(Toolbar(groups));
   }
 
+  /** Song length in bars; the canvas never gets shorter than the last clip. */
+  function songLengthInput(): HTMLElement {
+    const input = h('input', { type: 'number', min: '4', max: String(MAX_SONG_BARS), step: '4', value: String(songBars()), 'aria-label': t('arrange.songLength') }) as HTMLInputElement;
+    input.addEventListener('change', () => {
+      const n = Math.round(Number(input.value));
+      if (!Number.isFinite(n)) return;
+      store.update((p) => (p.songBars = Math.max(4, Math.min(MAX_SONG_BARS, n))));
+    });
+    input.addEventListener('keydown', (e) => e.key === 'Enter' && input.blur());
+    return h('label', { class: 'tb-bars', title: t('arrange.songLength') }, input, h('span', {}, t('arrange.songLengthUnit')));
+  }
+
+  // ---- clip manager ----
+  let managing = false;
+  let confirmDelete: string | null = null;
+  const usedCount = (patternId: string) => project().clips.filter((c) => c.patternId === patternId).length;
+
+  function duplicatePattern(id: string) {
+    const src = project().patterns.find((p) => p.id === id);
+    if (!src) return;
+    store.update((p) => p.patterns.push({ ...structuredClone(src), id: newPattern().id, name: t('clips.copyName', { name: src.name }) }));
+  }
+
+  function deletePattern(id: string) {
+    store.update((p) => {
+      p.patterns = p.patterns.filter((x) => x.id !== id);
+      p.clips = p.clips.filter((c) => c.patternId !== id);
+      if (p.draftSourceId === id) p.draftSourceId = null; // the Studio notes stay, as a new unsaved melody
+    });
+    confirmDelete = null;
+    store.setUi({ selection: null });
+  }
+
+  function managerList(): HTMLElement {
+    const rows = project().patterns.map((pattern) => {
+      const used = usedCount(pattern.id);
+      const name = h('input', { class: 'input input--small', value: pattern.name, maxlength: 32, 'aria-label': t('clips.name') }) as HTMLInputElement;
+      name.addEventListener('change', () => {
+        const v = name.value.trim();
+        if (v) store.update(() => (pattern.name = v));
+        else name.value = pattern.name;
+      });
+      const asking = confirmDelete === pattern.id;
+      return h(
+        'div',
+        { class: `clips__row${asking ? ' is-asking' : ''}` },
+        name,
+        h('span', { class: 'clips__info' }, `${pattern.bars} ${t('arrange.songLengthUnit')} · ${soundName(getSound(pattern.presetId))} · ${used ? t('clips.used', { n: used }) : t('clips.unused')}`),
+        h(
+          'div',
+          { class: 'clips__actions' },
+          asking
+            ? [
+                h('span', { class: 'clips__warn' }, used ? t('clips.deleteUsed', { n: used }) : t('clips.deleteSure')),
+                Button({ label: t('common.delete'), icon: 'trash', variant: 'primary', onClick: () => deletePattern(pattern.id) }),
+                Button({ label: t('clips.keep'), variant: 'subtle', onClick: () => ((confirmDelete = null), renderLibrary()) }),
+              ]
+            : [
+                IconButton({ icon: 'pencil', label: t('arrange.editNotes'), onClick: () => editNotes(pattern.id) }),
+                IconButton({ icon: 'copy', label: t('clips.duplicate'), onClick: () => duplicatePattern(pattern.id) }),
+                IconButton({ icon: 'trash', label: t('common.delete'), onClick: () => ((confirmDelete = pattern.id), renderLibrary()) }),
+              ],
+        ),
+      );
+    });
+    return h('div', { class: 'clips' }, rows);
+  }
+
   function renderLibrary() {
     const patterns = project().patterns;
     const items = patterns.map((pattern) => {
@@ -204,9 +275,19 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       view.addEventListener('dblclick', () => editNotes(pattern.id));
       return view;
     });
+    const manageBtn = patterns.length
+      ? Button({ label: managing ? t('clips.done') : t('clips.manage'), icon: managing ? undefined : 'sliders', variant: managing ? 'primary' : 'subtle', onClick: () => ((managing = !managing), (confirmDelete = null), renderLibrary()) })
+      : null;
     libraryHost.replaceChildren(
-      h('div', { class: 'library__head' }, h('h2', { class: 'section-title' }, t('arrange.library')), patterns.length ? h('span', { class: 'hint' }, t('arrange.dragHint')) : null),
-      patterns.length ? h('div', { class: 'library__list' }, items) : h('p', { class: 'hint' }, t('arrange.libraryEmpty')),
+      h(
+        'div',
+        { class: 'library__head' },
+        h('h2', { class: 'section-title' }, t('arrange.library')),
+        patterns.length && !managing ? h('span', { class: 'hint' }, t('arrange.dragHint')) : null,
+        h('span', { class: 'library__spacer' }),
+        manageBtn,
+      ),
+      !patterns.length ? h('p', { class: 'hint' }, t('arrange.libraryEmpty')) : managing ? managerList() : h('div', { class: 'library__list' }, items),
     );
   }
 
@@ -246,7 +327,11 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         }),
       );
     });
-    playheadEl = h('div', { class: 'arrange__playhead', hidden: true, style: `grid-row: 1 / span ${project().tracks.length + 1};` });
+    if (project().tracks.length < MAX_ROWS)
+      grid.append(
+        h('button', { type: 'button', class: 'arrange__add-row', onClick: addRow }, h('span', { html: iconSvg('plus') }), t('arrange.addRow')),
+      );
+    playheadEl = h('div', { class: 'arrange__playhead', hidden: true });
     grid.append(playheadEl);
     const scroll = { left: canvasHost.scrollLeft, top: canvasHost.scrollTop };
     canvasHost.replaceChildren(grid);
@@ -318,7 +403,19 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         },
       }),
     );
-    const fx = clip.effects ? effectSliders(clip.effects, soundChanged, false, true) : [];
+    const fx = clip.effects ? [SoundShaper({ effects: clip.effects, onChange: soundChanged })] : [];
+    const volume = MacroSlider({
+      label: t('arrange.clipVolume'),
+      low: t('volume.quiet'),
+      high: t('volume.loud'),
+      value: clip.volume ?? 0,
+      min: -24,
+      max: 6,
+      step: 1,
+      showValue: true,
+      onInput: (v) => (clip.volume = v),
+      onChange: () => store.update(() => undefined),
+    });
     return Panel(
       t('arrange.clipSettings', { name: patternName(clip.patternId) }),
       [
@@ -327,8 +424,9 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           { class: 'settings-cols' },
           // Drum clips cannot slide (hits have no pitch to glide between).
           isDrumSound(project().patterns.find((p) => p.id === clip.patternId)?.presetId ?? '') ? null : h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.slide')), slideRow, slideLength),
-          h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.effectsForClip')), fxToggle, ...fx),
+          h('div', { class: 'stack' }, volume),
         ),
+        h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.effectsForClip')), fxToggle, ...fx),
       ],
       {
         class: 'panel--settings',
@@ -350,9 +448,31 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           'div',
           { class: 'settings-cols' },
           h('div', { class: 'stack' }, h('label', { class: 'label' }, t('arrange.rowName')), nameInput),
-          h('div', { class: 'stack' }, ...effectSliders(track.effects, () => store.update(() => undefined, 'sound'), false, true)),
-          PluginSlots((track.plugins ??= []), (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'plugins.titleRow'),
+          h(
+            'div',
+            { class: 'stack' },
+            MacroSlider({
+              label: t('arrange.rowVolume'),
+              low: t('volume.quiet'),
+              high: t('volume.loud'),
+              value: track.volume ?? 0,
+              min: -30,
+              max: 6,
+              step: 1,
+              showValue: true,
+              onInput: (v) => {
+                track.volume = v;
+                store.update(() => undefined, 'sound');
+              },
+            }),
+          ),
         ),
+        SoundShaper({
+          effects: track.effects,
+          plugins: (track.plugins ??= []),
+          pluginsTitle: 'plugins.titleRow',
+          onChange: (structural) => store.update(() => undefined, structural ? 'project' : 'sound'),
+        }),
       ],
       {
         class: 'panel--settings',

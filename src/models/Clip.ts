@@ -17,4 +17,5 @@ export interface Clip {
   transpose: number; // semitones (higher / lower, in steps of one octave)
   slide: Slide;
   effects?: Effects; // undefined = same as row
+  volume?: number; // dB, -24..+6 (undefined = 0); scales how hard the notes are played
 }

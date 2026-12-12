@@ -1,6 +1,6 @@
 import { h, svg, token } from '../../components/dom';
 import type { Note, Pattern } from '../../models';
-import { BEATS_PER_BAR, uid } from '../../models';
+import { BEATS_PER_BAR, MAX_BARS, uid } from '../../models';
 import { isBlack, PianoKeyboard } from './PianoKeyboard';
 import { t } from '../../i18n';
 
@@ -118,18 +118,30 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
       ruler.append(svg('line', { x1: b * beatW, x2: b * beatW, y1: isBar ? 0 : rulerH * 0.6, y2: rulerH, class: 'roll__ruler-tick' }));
       if (isBar) {
         const label = svg('text', { x: b * beatW + 4, y: rulerH - 6, class: 'roll__ruler-label' });
-        label.textContent = String(b / BEATS_PER_BAR + 1);
+        const bar = b / BEATS_PER_BAR + 1;
+        label.textContent = bar > p.getPattern().bars ? `+ ${bar}` : String(bar);
         ruler.append(label);
       }
     }
   }
 
+  /** One empty bar is shown after the clip: drawing there makes the clip longer. */
+  const editableBeats = () => Math.min(MAX_BARS, p.getPattern().bars + 1) * BEATS_PER_BAR;
+
   function render() {
     const pat = p.getPattern();
-    const totalBeats = pat.bars * BEATS_PER_BAR;
+    const totalBeats = editableBeats();
     const width = totalBeats * beatW;
     grid.setAttribute('width', String(width));
     drawBackground(width, totalBeats);
+    const clipEnd = pat.bars * BEATS_PER_BAR;
+    if (totalBeats > clipEnd) {
+      const extra = svg('rect', { x: clipEnd * beatW, y: 0, width: (totalBeats - clipEnd) * beatW, height, class: 'roll__extra' });
+      const tip = svg('title');
+      tip.textContent = t('studio.extraBar');
+      extra.append(tip);
+      bgLayer.append(extra);
+    }
     drawRuler(width, totalBeats);
     drawNotes();
   }
@@ -211,8 +223,8 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
     }
 
     const start = snap(beatAt(x));
-    if (start >= pat.bars * BEATS_PER_BAR) return;
-    const created: Note = { id: uid('n'), pitch: pitchAt(y), start, duration: Math.min(lastDuration, pat.bars * BEATS_PER_BAR - start), velocity: 0.8 };
+    if (start >= editableBeats()) return;
+    const created: Note = { id: uid('n'), pitch: pitchAt(y), start, duration: Math.min(lastDuration, editableBeats() - start), velocity: 0.8 };
     pat.notes.push(created);
     drag = { kind: 'create', note: created, anchor: start };
     p.onPreview(created.pitch);
@@ -226,7 +238,7 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
       grid.style.cursor = p.getTool() === 'erase' ? 'not-allowed' : note && (note.start + note.duration) * beatW - x <= EDGE_PX ? 'ew-resize' : note ? 'grab' : 'crosshair';
       return;
     }
-    const total = p.getPattern().bars * BEATS_PER_BAR;
+    const total = editableBeats();
     if (drag.kind === 'erase') {
       const hit = document.elementFromPoint(e.clientX, e.clientY)?.getAttribute('data-id');
       const note = hit ? p.getPattern().notes.find((n) => n.id === hit) : undefined;

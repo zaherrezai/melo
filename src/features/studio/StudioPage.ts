@@ -1,7 +1,6 @@
-import { h } from '../../components/dom';
+import { h, token } from '../../components/dom';
 import { Toolbar, type ToolbarGroupDef } from '../../components/Toolbar';
 import { Panel } from '../../components/Panel';
-import { MacroSlider } from '../../components/MacroSlider';
 import { PresetCard } from '../../components/PresetCard';
 import { PitchGroup } from '../../components/PitchGroup';
 import { toast } from '../../components/Toast';
@@ -15,30 +14,41 @@ import { icon as iconSvg } from '../../components/icons';
 import presets from '../../audio/presets.json';
 import { micErrorStatus, micStatus, startRecording, type MicStatus, type Recording } from '../../detection/recorder';
 import { MicNotice } from '../../components/MicNotice';
-import type { DetectMode } from '../../detection/basicPitch';
+import { defaultDetectSettings, type DetectMode, type DetectSettings } from '../../detection/settings';
+import { DetectTuner } from './DetectTuner';
 import { MAX_SONG_SECONDS } from '../../detection/limits';
-import { PaletteControls } from '../../components/PaletteControls';
+import { SoundShaper } from '../../components/SoundShaper';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { store, newPattern } from '../../state/store';
-import { EFFECT_KEYS, BEATS_PER_BAR, MAX_BARS, uid, type Clip, type Effects, type Note, type Pattern } from '../../models';
+import { BEATS_PER_BAR, MAX_BARS, MAX_ROWS, uid, type Clip, type Note, type Pattern } from '../../models';
 import { PianoRoll, type LoopRange, type PianoRollHandle } from './PianoRoll';
 import { BeatGrid } from './BeatGrid';
 import { DRUM_KEYS, DRUM_LANES } from '../../audio/drums';
 import { BEATS, type Beat } from '../../audio/beats';
 import { newTrack, placeWithStudioEffects } from '../../state/store';
 import { trackName } from '../arrange/Track';
-import { PluginSlots } from '../../components/PluginSlots';
 import { AdvancedPanel } from '../../components/AdvancedPanel';
-import { ECHO, GRIT, SPACE, TONE } from '../../audio/plugins/builtin';
-import { resolveEffectParams } from '../../audio/effects';
 
-const ROLL_LOW = 36; // C2
-const ROLL_HIGH = 84; // C6
+/** Lowest / highest key the piano roll can show (the user picks a range inside these). */
+const LOW_CHOICES = [12, 24, 36, 48, 60]; // C0..C4
+const HIGH_CHOICES = [72, 84, 96, 108]; // C5..C8
+const RANGE_KEY = 'melo.rollRange';
+const HEIGHT_KEY = 'melo.rollHeight';
+
+function loadRange(): { low: number; high: number } {
+  try {
+    const r = JSON.parse(localStorage.getItem(RANGE_KEY) ?? '') as { low: number; high: number };
+    if (LOW_CHOICES.includes(r.low) && HIGH_CHOICES.includes(r.high)) return r;
+  } catch {
+    /* nothing saved */
+  }
+  return { low: 36, high: 84 }; // C2..C6
+}
+const noteName = (m: number) => `C${Math.floor(m / 12) - 1}`;
 const MAX_RECORD_SECONDS = 30;
 const GRID = 0.25;
 const UNDO_LIMIT = 50;
-const MAX_ROWS = 4; // same limit as the Arrange tab
 
 /** Computer keys -> semitones above the current base note (physical key positions, so QWERTZ works too). */
 const KEY_SEMITONES: Record<string, number> = {
@@ -198,7 +208,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     }
     if (e.code === 'KeyZ' || e.code === 'KeyX') {
       if (e.type === 'keydown' && !e.repeat) {
-        baseNote = Math.max(ROLL_LOW, Math.min(ROLL_HIGH - 12, baseNote + (e.code === 'KeyX' ? 12 : -12)));
+        baseNote = Math.max(rollLow, Math.min(rollHigh - 12, baseNote + (e.code === 'KeyX' ? 12 : -12)));
         renderHint();
       }
       return;
@@ -207,7 +217,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     if (semi === undefined) return;
     e.preventDefault();
     const m = baseNote + semi;
-    if (m > ROLL_HIGH) return;
+    if (m > rollHigh) return;
     if (e.type === 'keydown' && !e.repeat) keyDown(m);
     else if (e.type === 'keyup') keyUp(m);
   };
@@ -221,7 +231,9 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   window.addEventListener('keyup', onKeyboard);
   window.addEventListener('keydown', onUndoKey);
 
-  // ---- zoom and the marked loop part ----
+  // ---- zoom, key range, height and the marked loop part ----
+  let { low: rollLow, high: rollHigh } = loadRange();
+  let rollHeight = Number(localStorage.getItem(HEIGHT_KEY)) || 0; // 0 = the default height
   let zoom = loadZoom();
   applyZoom(zoom);
   let loopRange: LoopRange | null = null;
@@ -229,12 +241,12 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
 
   const makeRoll = (): PianoRollHandle =>
     PianoRoll({
-      low: ROLL_LOW,
-      high: ROLL_HIGH,
+      low: rollLow,
+      high: rollHigh,
       getPattern: draft,
       getTool: () => store.ui.tool,
       onPreview: (m) => void engine.playNote(draft().presetId, m, 0.5),
-      onCommit: () => commit(),
+      onCommit: () => commit(growToNotes),
       onKeyDown: keyDown,
       onKeyUp: keyUp,
       getLoop: () => loopRange,
@@ -248,6 +260,65 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       },
     });
   let roll = makeRoll();
+
+  /** Drawing in the empty bar after the clip makes the clip longer. */
+  function growToNotes() {
+    const end = notesEnd();
+    if (end > totalBeats()) draft().bars = Math.min(MAX_BARS, Math.ceil(end / BEATS_PER_BAR));
+  }
+
+  function setRange(low: number, high: number) {
+    rollLow = low;
+    rollHigh = high;
+    try {
+      localStorage.setItem(RANGE_KEY, JSON.stringify({ low, high }));
+    } catch {
+      /* storage blocked */
+    }
+    baseNote = Math.max(rollLow, Math.min(rollHigh - 12, baseNote));
+    if (draft().notes.some((n) => n.pitch < low || n.pitch > high)) toast(t('studio.notesHidden'));
+    roll = makeRoll();
+    renderEditorPanel(true);
+  }
+
+  const scrollerOf = () => roll.el.querySelector<HTMLElement>('.roll__scroll');
+  function setRollHeight(px: number) {
+    rollHeight = Math.max(120, Math.round(px));
+    const sc = scrollerOf();
+    if (sc) sc.style.height = `${rollHeight}px`;
+    try {
+      localStorage.setItem(HEIGHT_KEY, String(rollHeight));
+    } catch {
+      /* storage blocked */
+    }
+  }
+  /** Tall enough to show every key of the chosen range at once. */
+  function fitAllKeys() {
+    const sc = scrollerOf();
+    const grid = roll.el.querySelector('.roll__grid');
+    if (!sc || !grid) return;
+    const ruler = token('--roll-ruler-height');
+    const bar = sc.offsetHeight - sc.clientHeight; // horizontal scrollbar
+    setRollHeight(Number(grid.getAttribute('height')) + ruler + bar + 2);
+  }
+
+  /** A grip under the roll: drag it to make the roll taller or shorter. */
+  function heightGrip(): HTMLElement {
+    const grip = h('div', { class: 'roll__grip', role: 'separator', 'aria-orientation': 'horizontal', title: t('studio.dragHeight') }, h('span'));
+    let from: { y: number; h: number } | null = null;
+    grip.addEventListener('pointerdown', (e) => {
+      const sc = scrollerOf();
+      if (!sc) return;
+      grip.setPointerCapture(e.pointerId);
+      from = { y: e.clientY, h: sc.offsetHeight };
+    });
+    grip.addEventListener('pointermove', (e) => from && setRollHeight(from.h + e.clientY - from.y));
+    const end = () => (from = null);
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+    grip.addEventListener('dblclick', fitAllKeys);
+    return grip;
+  }
 
   function setZoom(next: Zoom) {
     zoom = { x: Math.max(0, Math.min(ZOOM_X.length - 1, next.x)), y: Math.max(0, Math.min(ZOOM_Y.length - 1, next.y)) };
@@ -270,7 +341,6 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   const soundHost = h('div', { class: 'stack' });
   const stylesHost = h('div', { class: 'chips' });
   let soundCategory: SoundCategory | 'all' = 'all';
-  const effectsHost = h('div', { class: 'stack' });
   const paletteHost = h('div', { class: 'stack' });
   const hintHost = h('p', { class: 'hint' });
 
@@ -301,7 +371,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   async function finishRecording() {
     if (rec.kind !== 'recording') return;
     const r = rec.rec;
-    await detectFrom(() => r.stop());
+    await detectFrom(() => r.stop(), defaultDetectSettings('hum'), t('tune.recording'));
   }
 
   /** A saved recording (e.g. a voice memo) can be used instead of the live microphone. */
@@ -313,14 +383,18 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     // Ask what is in the file: one voice and a full song need different note finders.
     const choose = (mode: DetectMode) => {
       micNoticeHost.replaceChildren();
-      void detectFrom(async () => {
-        const ctx = new AudioContext();
-        try {
-          return await ctx.decodeAudioData(await file.arrayBuffer());
-        } finally {
-          void ctx.close();
-        }
-      }, mode);
+      void detectFrom(
+        async () => {
+          const ctx = new AudioContext();
+          try {
+            return await ctx.decodeAudioData(await file.arrayBuffer());
+          } finally {
+            void ctx.close();
+          }
+        },
+        defaultDetectSettings(mode),
+        file.name,
+      );
     };
     micNoticeHost.replaceChildren(
       h(
@@ -345,15 +419,20 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     );
   });
 
-  async function detectFrom(getAudio: () => Promise<AudioBuffer>, mode: DetectMode = 'hum') {
+  /** The last file or recording, kept so the note finder can be tuned and run again. */
+  let lastAudio: { audio: AudioBuffer; name: string } | null = null;
+
+  async function detectFrom(getAudio: () => Promise<AudioBuffer>, settings: DetectSettings, name: string) {
+    const mode = settings.mode;
     engine.stop();
     rec = { kind: 'detecting', pct: 0 };
     renderToolbar();
     try {
       const audio = await getAudio();
+      lastAudio = { audio, name };
       // Loaded on demand: the note-finding code is large.
       const { detectNotes } = await import('../../detection/basicPitch');
-      if (mode !== 'hum' && audio.duration > MAX_SONG_SECONDS) toast(t('detect.tooLong', { s: MAX_SONG_SECONDS }));
+      if (mode !== 'hum' && audio.duration - settings.fromSeconds > MAX_SONG_SECONDS) toast(t('detect.tooLong', { s: MAX_SONG_SECONDS }));
       const result = await detectNotes(
         audio,
         store.project.tempo,
@@ -361,8 +440,9 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
           rec = { kind: 'detecting', pct };
           renderStatus();
         },
-        mode,
+        settings,
       );
+      showTuner(result.notes.length, audio.duration, settings);
       if (!result.notes.length) toast(t('toast.noNotesFound'), 'error');
       else {
         fitIntoRange(result.notes);
@@ -373,8 +453,8 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         cursor = notesEnd();
         editor().scrollToNotes();
         toast(t('toast.notesFound', { n: result.notes.length }));
-        // The hum itself becomes a sound too ("My voice").
-        if (result.raw && mode === 'hum') {
+        // The hum itself becomes a sound too ("My voice"), only from the start of a recording.
+        if (result.raw && mode === 'hum' && settings.fromSeconds === 0) {
           const { makeVoiceSound } = await import('../../audio/voice');
           makeVoiceSound(audio, result.raw)
             .then((ok) => {
@@ -395,12 +475,27 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     }
   }
 
+  function showTuner(found: number, seconds: number, settings: DetectSettings) {
+    if (!lastAudio) return;
+    const { audio } = lastAudio;
+    micNoticeHost.replaceChildren(
+      DetectTuner({
+        name: lastAudio.name,
+        found,
+        seconds,
+        settings,
+        onFind: (next) => void detectFrom(async () => audio, next, lastAudio?.name ?? ''),
+        onClose: () => micNoticeHost.replaceChildren(),
+      }),
+    );
+  }
+
   /**
    * Moves the notes by whole octaves so as many as possible are visible on the grid,
    * then folds any note still outside it by octaves (a song can be wider than the grid).
    */
   function fitIntoRange(notes: Note[]) {
-    const inRange = (p: number) => p >= ROLL_LOW && p <= ROLL_HIGH;
+    const inRange = (p: number) => p >= rollLow && p <= rollHigh;
     let best = 0;
     let bestCount = -1;
     for (const shift of [0, 12, -12, 24, -24, 36, -36]) {
@@ -409,8 +504,8 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     }
     for (const n of notes) {
       let p = n.pitch + best;
-      while (p < ROLL_LOW) p += 12;
-      while (p > ROLL_HIGH) p -= 12;
+      while (p < rollLow) p += 12;
+      while (p > rollHigh) p -= 12;
       n.pitch = p;
     }
   }
@@ -433,7 +528,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     if (!notes.length) return;
     const lo = Math.min(...notes.map((n) => n.pitch));
     const hi = Math.max(...notes.map((n) => n.pitch));
-    if (lo + step < ROLL_LOW || hi + step > ROLL_HIGH) return;
+    if (lo + step < rollLow || hi + step > rollHigh) return;
     commit(() => notes.forEach((n) => (n.pitch += step)));
     void engine.playNote(draft().presetId, (dir > 0 ? hi : lo) + step, 0.5);
   }
@@ -641,6 +736,23 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     if (!engine.isPlaying) void engine.play('pattern');
   }
 
+  /** Two small lists: the lowest and the highest key shown on the piano. */
+  function rangePicker(): HTMLElement {
+    const select = (label: string, choices: number[], value: number, onPick: (v: number) => void) => {
+      const sel = h('select', { class: 'zoom__select', 'aria-label': label, title: label }, choices.map((m) => h('option', { value: String(m), selected: m === value }, noteName(m)))) as HTMLSelectElement;
+      sel.addEventListener('change', () => onPick(Number(sel.value)));
+      return sel;
+    };
+    return h(
+      'div',
+      { class: 'zoom__group' },
+      h('span', { class: 'zoom__axis', 'aria-hidden': 'true' }, '🎹'),
+      select(t('studio.lowestKey'), LOW_CHOICES, rollLow, (v) => setRange(v, rollHigh)),
+      h('span', { class: 'zoom__axis' }, '–'),
+      select(t('studio.highestKey'), HIGH_CHOICES, rollHigh, (v) => setRange(rollLow, v)),
+    );
+  }
+
   /** The note panel: piano roll for melodies, beat grid (+ ready-made beats) for drums. */
   let editorMode: 'melody' | 'drums' | null = null;
   function renderEditorPanel(force = false) {
@@ -663,6 +775,10 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       );
     }
     children.push(editor().el);
+    if (mode === 'melody') {
+      children.push(heightGrip());
+      requestAnimationFrame(() => rollHeight && setRollHeight(rollHeight));
+    }
     const zoomGroup = (axis: string, minus: IconButtonDef, plus: IconButtonDef) =>
       h('div', { class: 'zoom__group' }, h('span', { class: 'zoom__axis', 'aria-hidden': 'true' }, axis), IconButton(minus), IconButton(plus));
     const zoomBar = h(
@@ -680,6 +796,8 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
             { icon: 'plus', label: t('studio.zoomTaller'), disabled: zoom.y === ZOOM_Y.length - 1, onClick: () => setZoom({ ...zoom, y: zoom.y + 1 }) },
           )
         : null,
+      mode === 'melody' ? rangePicker() : null,
+      mode === 'melody' ? IconButton({ icon: 'piano', label: t('studio.fitKeys'), onClick: fitAllKeys }) : null,
     );
     editorHost.replaceChildren(Panel(mode === 'drums' ? t('studio.beat') : t('studio.melody'), children, { class: 'panel--melody', actions: [zoomBar] }));
     editor().render();
@@ -854,15 +972,31 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     else engine.pause();
   }
 
-  function renderPalette() {
+  /** The Listen / Stop button lives in its own host so starting a loop does not redraw the sliders. */
+  const listenBtnHost = h('span', { class: 'listen__btn' });
+  function renderListenButton() {
     const listening = engine.isListening;
+    listenBtnHost.replaceChildren(
+      Button({
+        label: listening ? t('palette.stopLoop') : t('palette.loop'),
+        icon: listening ? 'pause' : 'loop',
+        variant: 'primary',
+        onClick: () => (engine.isListening ? engine.pause() : startListening()),
+      }),
+    );
+  }
+
+  /** One compact panel: what to listen to, the three palette pads and the effects, all saved with the clip. */
+  function renderPalette() {
+    const d = draft();
+    d.plugins ??= [];
     const chip = (src: ListenSource) => {
       const active = listenSource === src;
       return h(
         'button',
         {
           type: 'button',
-          class: `chip${active ? ' is-active' : ''}`,
+          class: `chip chip--small${active ? ' is-active' : ''}`,
           'aria-pressed': String(active),
           title: src === 'marked' && !loopRange ? t('listen.markedEmpty') : undefined,
           onClick: () => {
@@ -875,32 +1009,23 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         t(`listen.${src}` as TextKey),
       );
     };
+    renderListenButton();
     paletteHost.replaceChildren(
-      h('p', { class: 'hint' }, t('palette.hint')),
-      h(
-        'div',
-        { class: 'listen' },
-        h('span', { class: 'sound__label' }, t('listen.title')),
-        h('div', { class: 'chips', role: 'group', 'aria-label': t('listen.title') }, listenSources().map(chip)),
-      ),
-      PaletteControls(draft().effects, () => store.update(() => undefined, 'sound'), [
-        Button({
-          label: listening ? t('palette.stopLoop') : t('palette.loop'),
-          icon: listening ? 'pause' : 'loop',
-          variant: 'primary',
-          onClick: () => (engine.isListening ? engine.pause() : startListening()),
-        }),
-      ]),
-    );
-  }
-
-  function renderEffects() {
-    const d = draft();
-    d.plugins ??= [];
-    effectsHost.replaceChildren(
-      h('p', { class: 'hint' }, t('effects.hint', { add: t('plugins.add') })),
-      ...effectSliders(d.effects, () => store.update(() => undefined, 'sound')),
-      PluginSlots(d.plugins, (structural) => store.update(() => undefined, structural ? 'project' : 'sound')),
+      SoundShaper({
+        effects: d.effects,
+        plugins: d.plugins,
+        onChange: (structural) => store.update(() => undefined, structural ? 'project' : 'sound'),
+        top: [
+          h(
+            'div',
+            { class: 'listen' },
+            h('span', { class: 'sound__label' }, t('listen.title')),
+            h('div', { class: 'chips', role: 'group', 'aria-label': t('listen.title') }, listenSources().map(chip)),
+          ),
+        ],
+        buttons: [listenBtnHost],
+        hint: t('effects.hint', { add: t('plugins.add') }),
+      }),
     );
   }
 
@@ -918,7 +1043,6 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     renderHint();
     renderCursor();
     if (kind === 'project') {
-      renderEffects();
       renderPalette();
       relisten();
     }
@@ -932,7 +1056,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     const listening = engine.isListening;
     if (listening !== wasListening) {
       wasListening = listening;
-      renderPalette(); // the loop button shows Listen / Stop
+      renderListenButton(); // Listen / Stop
     }
     const active = new Set(held.keys());
     if (!playing || engine.playMode !== 'pattern') {
@@ -965,13 +1089,14 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       statusHost,
       micNoticeHost,
       editorHost,
-      h('div', { class: 'studio__bottom' }, Panel(t('studio.sound'), [soundHost]), Panel(t('palette.title'), [paletteHost]), Panel(t('studio.effects'), [effectsHost])),
+      // Right under the notes: how it sounds (palette + effects), then which instrument.
+      Panel(t('studio.shaper'), [paletteHost], { class: 'panel--shaper' }),
+      Panel(t('studio.sound'), [soundHost], { class: 'panel--sound' }),
     ),
   );
   renderEditorPanel();
   renderToolbar();
   renderSound();
-  renderEffects();
   renderPalette();
   renderHint();
   renderCursor();
@@ -992,39 +1117,3 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   };
 }
 
-/** The four effect sliders plus their closed "Advanced" panel. Shared by Studio, row settings and clip settings. */
-export function effectSliders(effects: Effects, onChange: () => void, disabled = false, withPalette = false): HTMLElement[] {
-  const adv = AdvancedPanel(
-    [SPACE, ECHO, GRIT, TONE].map((plugin) => ({
-      plugin,
-      get: (id: string) => resolveEffectParams(effects)[`${plugin.name}.${id}`],
-      set: (id: string, v: number) => {
-        (effects.advanced ??= {})[`${plugin.name}.${id}`] = v;
-        onChange();
-      },
-    })),
-    () => {
-      delete effects.advanced;
-      onChange();
-    },
-  );
-  const sliders = EFFECT_KEYS.map((key) =>
-    MacroSlider({
-      label: t(`effect.${key}` as TextKey),
-      low: t(`effect.${key}.low` as TextKey),
-      high: t(`effect.${key}.high` as TextKey),
-      value: effects[key],
-      disabled,
-      onInput: (v) => {
-        effects[key] = v;
-        adv.refresh();
-        onChange();
-      },
-    }),
-  );
-  // Rows and clips also get the Sound Palette (Studio shows it in its own panel).
-  const palette = withPalette
-    ? [h('h3', { class: 'label' }, t('palette.title')), PaletteControls(effects, () => onChange())]
-    : [];
-  return [...sliders, adv.el, ...palette];
-}

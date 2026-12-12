@@ -855,6 +855,7 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
   max-height: calc(var(--arrange-row-height) * 6);
 }
 .arrange__grid {
+  position: relative; /* the playhead is placed over the grid, not in a grid cell */
   display: grid;
   grid-auto-rows: var(--arrange-row-height);
   grid-template-rows: var(--button-height);
@@ -934,7 +935,11 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
   background-color: var(--color-accent-soft);
 }
 .arrange__playhead {
-  grid-column: 2 / 3;
+  /* Absolutely placed: as a grid item it took a cell in every row and pushed the rows out of line. */
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--arrange-header-width);
   width: 2px;
   background: var(--color-playhead);
   pointer-events: none;
@@ -1377,7 +1382,7 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 }
 .pad__area {
   width: 100%;
-  max-width: calc(var(--pad-size) * 1.4);
+  max-width: var(--pad-size);
   aspect-ratio: 1;
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
@@ -1529,4 +1534,242 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+/* ---------- round 7 ---------- */
+/* compact sound panel: palette pads on one side, effects on the other */
+.shaper {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4, 16px);
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .shaper {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.shaper__palette,
+.shaper__fx {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.shaper .palette__pads {
+  grid-template-columns: repeat(3, minmax(0, var(--pad-size)));
+  gap: var(--space-2);
+}
+.shaper .pad__axes {
+  display: none; /* the corner words already say it; keeps the panel short */
+}
+.shaper .palette__desc {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--fs-label);
+}
+.shaper .macro {
+  gap: 0;
+}
+.chip--small {
+  height: 26px;
+  padding: 0 var(--space-2);
+  font-size: var(--fs-label);
+}
+.listen__btn {
+  display: contents;
+}
+
+/* smaller instrument cards */
+.panel--sound .preset-grid {
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: var(--space-1);
+}
+.panel--sound .preset-card {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  min-height: 32px;
+}
+.panel--sound .preset-card.is-selected {
+  padding: calc(var(--space-1) - 1px) calc(var(--space-2) - 1px);
+}
+
+/* piano roll: grip under it, key range lists, the extra bar after the clip */
+.roll__grip {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 12px;
+  margin-top: 2px;
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: var(--radius-control);
+}
+.roll__grip:hover {
+  background: var(--color-surface-2);
+}
+.roll__grip span {
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-border-strong);
+}
+.roll__extra {
+  fill: var(--color-accent);
+  fill-opacity: 0.05;
+  stroke: var(--color-accent);
+  stroke-opacity: 0.25;
+  stroke-dasharray: 4 4;
+}
+.zoom__select {
+  height: 26px;
+  padding: 0 2px;
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-size: var(--fs-label);
+}
+.zoom {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* note finder settings */
+.tuner__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.tuner__fine summary {
+  cursor: pointer;
+  font-weight: var(--fw-bold);
+  margin-bottom: var(--space-2);
+}
+.tuner__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--space-2);
+}
+.tuner .advanced__tech {
+  font-size: var(--fs-label);
+  color: var(--color-text-faint);
+}
+.tuner .notice__text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* arrange: add-row button under the rows, clip manager */
+.arrange__add-row {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1);
+  padding: 0 var(--space-2);
+  height: var(--button-height);
+  color: var(--color-text-muted);
+  background: transparent;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  font: inherit;
+  position: sticky;
+  inset-inline-start: 0;
+}
+.arrange__add-row:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+.library__spacer {
+  flex: 1;
+}
+.library__head {
+  align-items: center;
+}
+.clips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.clips__row {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+}
+.clips__row.is-asking {
+  border-color: var(--color-record);
+}
+.clips__info {
+  font-size: var(--fs-label);
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clips__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.clips__warn {
+  font-size: var(--fs-label);
+  color: var(--color-text);
+}
+.input--small {
+  height: 28px;
+  padding: 0 var(--space-2);
+}
+@media (max-width: 600px) {
+  .clips__row {
+    grid-template-columns: 1fr auto;
+  }
+  .clips__info {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+.tuner__grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: var(--space-5, 24px);
+}
+@media (min-width: 900px) {
+  .tuner__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.panel--sound .preset-grid {
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+}
+.tuner__row .advanced__tech {
+  order: 2; /* technical name under the plain slider */
+}
+.panel--melody .panel__header {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.panel--melody .panel__actions {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 600px) {
+  .zoom {
+    justify-content: flex-start;
+    gap: 2px;
+  }
+  .zoom__group {
+    padding-inline: 2px;
+  }
 }

@@ -36,6 +36,7 @@ interface BuiltSchedule {
 interface BusInfo {
   slots: PluginSlot[];
   to: string | null;
+  gainDb?: number; // row volume
 }
 
 const SLIDE = presets.slide;
@@ -86,7 +87,7 @@ function buildSchedule(project: Project, mode: PlayMode, audition: Audition | nu
   let endBar = 0;
   const anySolo = project.tracks.some((tr) => tr.solo);
   for (const track of project.tracks) {
-    buses.set(track.id, { slots: track.plugins ?? [], to: null });
+    buses.set(track.id, { slots: track.plugins ?? [], to: null, gainDb: track.volume ?? 0 });
     const trackClips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
     for (const clip of trackClips) {
       endBar = Math.max(endBar, clip.start + clip.length);
@@ -127,10 +128,12 @@ function scheduleClip(
 
   // Drum hits are drums, not pitches: never moved higher/lower and never slid.
   const drums = isDrumSound(pattern.presetId);
+  const level = Tone.dbToGain(clip.volume ?? 0); // clip volume = how hard its notes are played
   for (const n of list) {
     const pitch = drums ? n.pitch : n.pitch + clip.transpose;
     const dur = n.duration * secPerBeat;
-    let play: ScheduledNote['play'] = (inst, t) => inst.trigger(pitch, dur, t, n.velocity);
+    const vel = n.velocity * level;
+    let play: ScheduledNote['play'] = (inst, t) => inst.trigger(pitch, dur, t, vel);
     if (drums) {
       out.push({ beat: base + n.start, groupKey: key, play });
       continue;
@@ -138,11 +141,11 @@ function scheduleClip(
 
     if (clip.slide.mode === 'in' && n === first) {
       const g = Math.min(glideSec, dur * 0.9);
-      play = (inst, t) => inst.glide(pitch + SLIDE.slideInFromSemitones, pitch, t, dur, 0.001, g, n.velocity);
+      play = (inst, t) => inst.glide(pitch + SLIDE.slideInFromSemitones, pitch, t, dur, 0.001, g, vel);
     } else if (clip.slide.mode === 'out' && n === last) {
       const target = nextClipFirstPitch(clip, trackClips, patterns) ?? pitch + SLIDE.slideOutFallbackSemitones;
       const g = Math.min(glideSec, dur * 0.9);
-      play = (inst, t) => inst.glide(pitch, target, t, dur, Math.max(0.001, dur - g), g, n.velocity);
+      play = (inst, t) => inst.glide(pitch, target, t, dur, Math.max(0.001, dur - g), g, vel);
     }
     out.push({ beat: base + n.start, groupKey: key, play });
   }
@@ -175,6 +178,7 @@ class Engine {
   private master: Tone.Gain | null = null;
   private masterChain: PluginChain | null = null;
   private buses = new Map<string, PluginChain>();
+  private busGains = new Map<string, Tone.Gain>(); // row volume, after the row's effects
   private groups = new Map<string, Group & { presetId: string }>();
   private previewChain: EffectChain | null = null;
   private previewInsts = new Map<string, Instrument>();
@@ -376,8 +380,11 @@ class Engine {
     if (!chain) {
       const info = all.get(key) ?? { slots: [], to: null };
       chain = new PluginChain(info.slots);
-      chain.output.connect(info.to ? this.bus(info.to, all).input : this.master!);
+      const gain = new Tone.Gain(Tone.dbToGain(info.gainDb ?? 0));
+      chain.output.connect(gain);
+      gain.connect(info.to ? this.bus(info.to, all).input : this.master!);
       this.buses.set(key, chain);
+      this.busGains.set(key, gain);
     }
     return chain;
   }
@@ -388,7 +395,10 @@ class Engine {
     const project = this.getProject();
     this.masterChain?.update(project.masterPlugins ?? []);
     this.buses.get(STUDIO_BUS)?.update(project.draft.plugins ?? []);
-    for (const track of project.tracks) this.buses.get(track.id)?.update(track.plugins ?? []);
+    for (const track of project.tracks) {
+      this.buses.get(track.id)?.update(track.plugins ?? []);
+      this.busGains.get(track.id)?.gain.rampTo(Tone.dbToGain(track.volume ?? 0), 0.05);
+    }
     for (const track of project.tracks)
       for (const pattern of project.patterns) this.buses.get(patternBus(track.id, pattern.id))?.update(pattern.plugins ?? []);
   }
@@ -484,7 +494,11 @@ export async function renderSong(project: Project, tailSeconds = 3): Promise<Aud
       buses.set(key, bus);
       ready.push(bus.ready());
     }
-    for (const [key, info] of built.buses) buses.get(key)!.output.connect((info.to && buses.get(info.to)?.input) || master.input);
+    for (const [key, info] of built.buses) {
+      const gain = new Tone.Gain(Tone.dbToGain(info.gainDb ?? 0));
+      buses.get(key)!.output.connect(gain);
+      gain.connect((info.to && buses.get(info.to)?.input) || master.input);
+    }
     for (const [key, info] of built.groups) {
       const chain = new EffectChain(info.effects, buses.get(info.bus)?.input ?? master.input);
       ready.push(chain.ready());

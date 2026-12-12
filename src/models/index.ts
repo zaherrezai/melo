@@ -11,4 +11,7 @@ export function uid(prefix = 'id'): string {
 
 export const BEATS_PER_BAR = 4;
 /** Longest clip, in bars. */
-export const MAX_BARS = 64;
+export const MAX_BARS = 128; // longest clip (2 minutes of a song at fast tempos)
+export const MAX_ROWS = 12; // rows in Arrange
+export const MAX_SONG_BARS = 400;
+export const DEFAULT_SONG_BARS = 32;
