@@ -766,5 +766,7 @@
   "beat.target": "Drum",
   "beat.targetHint": "Which drum you make with your mouth. Auto finds kick, snare and hi-hat by their sound; pick one drum to put every hit on that row (the other drums play along while you record).",
   "beat.targetAuto": "Auto",
-  "beat.summaryOne": "{n} hits on {drum}"
+  "beat.summaryOne": "{n} hits on {drum}",
+  "drums.changedSound": "{drum} is already in the beat: its sound changed. Your next mouth beat goes to {drum}.",
+  "drums.addedRow": "{drum} added. Your next mouth beat goes to {drum}."
 }

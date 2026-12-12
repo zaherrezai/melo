@@ -483,6 +483,11 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         if (i >= 0) (d.soundParams ??= {})[`drum.${laneId}.sound`] = i;
       });
       drumLaneId = laneId;
+      // The drum just added or changed is the one the next mouth beat goes to.
+      beatTarget = laneId;
+      localStorage.setItem('melo.beatTarget', laneId);
+      renderToolbar();
+      toast(t(shown.includes(laneId) ? 'drums.changedSound' : 'drums.addedRow', { drum: t(`drum.${laneId}` as TextKey) }));
       beatGrid.render();
       renderDrumMix();
       renderPalette();
