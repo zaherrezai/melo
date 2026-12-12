@@ -210,6 +210,151 @@ export const CRUNCH: MeloPlugin = {
   },
 };
 
+/** Heavy distortion: the sound is pushed so hard it turns into a fuzzy buzz. */
+export const FUZZ: MeloPlugin = {
+  id: 'melo.fuzz',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'fuzz',
+  techName: 'Fuzz distortion',
+  icon: 'lead',
+  xy: { x: 'drive', y: 'tone' },
+  params: [
+    { id: 'drive', name: 'Drive', min: 0, max: 1, default: 0.85, unit: '%' },
+    { id: 'tone', name: 'Tone (post filter)', min: 400, max: 10000, default: 2500, unit: 'Hz', curve: 'exp' },
+    { id: 'level', name: 'Output level', min: -30, max: 0, default: -14, unit: 'dB' },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 1, unit: '%' },
+  ],
+  create() {
+    const pre = new Tone.Gain(Tone.dbToGain(24));
+    const dist = new Tone.Distortion({ distortion: 0.85, wet: 1, oversample: '4x' });
+    const post = new Tone.Filter({ type: 'lowpass', frequency: 2500, rolloff: -24 });
+    const out = new Tone.Gain(Tone.dbToGain(-14));
+    pre.chain(dist, post, out);
+    return instance(
+      pre,
+      out,
+      { drive: (v) => (dist.distortion = v), tone: ramp(post.frequency), level: (v) => void out.gain.rampTo(Tone.dbToGain(v), 0.05), wet: ramp(dist.wet) },
+      [pre, dist, post, out],
+    );
+  },
+};
+
+/** Warm overdrive, like a small amplifier turned up: rounder than Crunch. */
+export const DRIVE: MeloPlugin = {
+  id: 'melo.drive',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'drive',
+  techName: 'Tube-style overdrive (Chebyshev)',
+  icon: 'organ',
+  xy: { x: 'drive', y: 'wet' },
+  params: [
+    { id: 'drive', name: 'Input gain', min: 0, max: 24, default: 12, unit: 'dB' },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 0.8, unit: '%' },
+  ],
+  create() {
+    const pre = new Tone.Gain(Tone.dbToGain(12));
+    const cheb = new Tone.Chebyshev({ order: 2, wet: 0.8 });
+    const soft = new Tone.Distortion({ distortion: 0.25, wet: 1, oversample: '2x' });
+    const out = new Tone.Gain(Tone.dbToGain(-10));
+    pre.chain(cheb, soft, out);
+    return instance(
+      pre,
+      out,
+      { drive: (v) => {
+          pre.gain.rampTo(Tone.dbToGain(v), 0.05);
+          out.gain.rampTo(Tone.dbToGain(-4 - v / 2), 0.05);
+        }, wet: ramp(cheb.wet) },
+      [pre, cheb, soft, out],
+    );
+  },
+};
+
+/** Fewer steps in the sound wave: the gritty sound of old game consoles and cheap samplers. */
+export const CRUSH: MeloPlugin = {
+  id: 'melo.crush',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'crush',
+  techName: 'Bit crusher (wave shaper)',
+  icon: 'musicBox',
+  xy: { x: 'bits', y: 'wet' },
+  params: [
+    { id: 'bits', name: 'Bit depth', min: 2, max: 12, default: 4, step: 1 },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 0.8, unit: '%' },
+  ],
+  create() {
+    const input = new Tone.Gain();
+    const dry = new Tone.Gain(0.2);
+    const shaper = new Tone.WaveShaper(crushCurve(4), 4096);
+    const wet = new Tone.Gain(0.8);
+    const out = new Tone.Gain();
+    input.connect(dry);
+    input.chain(shaper, wet);
+    dry.connect(out);
+    wet.connect(out);
+    return instance(
+      input,
+      out,
+      {
+        bits: (v) => shaper.setMap(crushCurve(Math.round(v))),
+        wet: (v) => {
+          wet.gain.rampTo(v, 0.05);
+          dry.gain.rampTo(1 - v, 0.05);
+        },
+      },
+      [input, dry, shaper, wet, out],
+    );
+  },
+};
+
+/** Maps -1..1 onto 2^bits steps. */
+export function crushCurve(bits: number): (x: number) => number {
+  const steps = Math.pow(2, bits - 1);
+  return (x) => Math.round(x * steps) / steps;
+}
+
+/** A swirling, jet-plane sweep. */
+export const PHASER: MeloPlugin = {
+  id: 'melo.phaser',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'phaser',
+  techName: 'Phaser',
+  icon: 'loop',
+  xy: { x: 'rate', y: 'octaves' },
+  params: [
+    { id: 'rate', name: 'Rate', min: 0.05, max: 8, default: 0.5, unit: 'Hz', curve: 'exp' },
+    { id: 'octaves', name: 'Octaves', min: 0.5, max: 6, default: 3 },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 0.7, unit: '%' },
+  ],
+  create() {
+    const ph = new Tone.Phaser({ frequency: 0.5, octaves: 3, baseFrequency: 350, wet: 0.7 });
+    return instance(ph, ph, { rate: ramp(ph.frequency), octaves: (v) => (ph.octaves = v), wet: ramp(ph.wet) }, [ph]);
+  },
+};
+
+/** "Wah": the tone opens up with every loud note, like a guitar wah pedal. */
+export const WAH: MeloPlugin = {
+  id: 'melo.wah',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'wah',
+  techName: 'Auto-wah (envelope filter)',
+  icon: 'guitar',
+  xy: { x: 'base', y: 'sensitivity' },
+  params: [
+    { id: 'base', name: 'Base frequency', min: 80, max: 800, default: 200, unit: 'Hz', curve: 'exp' },
+    { id: 'sensitivity', name: 'Sensitivity', min: -40, max: 0, default: -10, unit: 'dB' },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 1, unit: '%' },
+  ],
+  create() {
+    const w = new Tone.AutoWah({ baseFrequency: 200, octaves: 5, sensitivity: -10, Q: 4, wet: 1 });
+    return instance(w, w, { base: (v) => (w.baseFrequency = v), sensitivity: (v) => (w.sensitivity = v), wet: ramp(w.wet) }, [w]);
+  },
+};
+
 /** Reverb for a slot (the fixed "Space" is in every chain; this one can be added, moved and put on rows/clips). */
 export const ROOM: MeloPlugin = {
   id: 'melo.room',
@@ -221,10 +366,10 @@ export const ROOM: MeloPlugin = {
   xy: { x: 'decay', y: 'wet' },
   params: [
     { id: 'decay', name: 'Decay', min: 0.3, max: 12, default: 2.5, unit: 's', curve: 'exp' },
-    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 0.4, unit: '%' },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 0.5, unit: '%' },
   ],
   create() {
-    const reverb = new Tone.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0.4 });
+    const reverb = new Tone.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0.5 });
     let timer: ReturnType<typeof setTimeout> | null = null;
     let decay = 2.5;
     return instance(
@@ -294,11 +439,11 @@ export const PITCH: MeloPlugin = {
   icon: 'slide',
   xy: { x: 'pitch', y: 'wet' },
   params: [
-    { id: 'pitch', name: 'Pitch', min: -12, max: 12, default: 0, unit: 'st' },
+    { id: 'pitch', name: 'Pitch', min: -12, max: 12, default: 5, unit: 'st' },
     { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 1, unit: '%' },
   ],
   create() {
-    const p = new Tone.PitchShift({ pitch: 0, wet: 1 });
+    const p = new Tone.PitchShift({ pitch: 5, wet: 1 });
     return instance(p, p, { pitch: (v) => (p.pitch = v), wet: ramp(p.wet) }, [p]);
   },
 };
@@ -345,5 +490,5 @@ let registered = false;
 export function registerBuiltinPlugins(): void {
   if (registered) return;
   registered = true;
-  [SPACE, ECHO, GRIT, TONE, ROOM, DELAY, FILTER, PITCH, CRUNCH, SHIMMER, WOBBLE, SWEEP, EVEN].forEach(registerPlugin);
+  [SPACE, ECHO, GRIT, TONE, ROOM, DELAY, FILTER, PITCH, CRUNCH, FUZZ, DRIVE, CRUSH, PHASER, WAH, SHIMMER, WOBBLE, SWEEP, EVEN].forEach(registerPlugin);
 }

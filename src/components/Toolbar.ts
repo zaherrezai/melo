@@ -115,14 +115,47 @@ export function openMenu(anchor: HTMLElement, items: ToolbarItem[]): void {
     );
   }
   document.body.append(menu);
-  const r = anchor.getBoundingClientRect();
-  const rtl = document.documentElement.dir === 'rtl';
-  menu.style.top = `${r.bottom + 4}px`;
-  if (rtl) menu.style.left = `${Math.max(4, r.left)}px`;
-  else menu.style.right = `${Math.max(4, window.innerWidth - r.right)}px`;
+  // Keep the whole menu on screen and next to its button; scrolling the page moves it along.
+  const place = () => {
+    Object.assign(menu.style, { left: '', right: '', maxHeight: '', overflowY: '' });
+    const r = anchor.getBoundingClientRect();
+    const rtl = document.documentElement.dir === 'rtl';
+    if (rtl) menu.style.left = `${Math.max(4, r.left)}px`;
+    else menu.style.right = `${Math.max(4, window.innerWidth - r.right)}px`;
+    // Below the button if it fits, else above it, else as tall as the screen allows (scrolls).
+    const vh = window.innerHeight;
+    const below = vh - r.bottom - 8;
+    const above = r.top - 8;
+    const h0 = menu.scrollHeight;
+    if (h0 <= below) menu.style.top = `${r.bottom + 4}px`;
+    else if (h0 <= above) menu.style.top = `${r.top - 4 - h0}px`;
+    else {
+      menu.style.top = '4px';
+      menu.style.maxHeight = `${vh - 8}px`;
+      menu.style.overflowY = 'auto';
+    }
+    const box = menu.getBoundingClientRect();
+    if (box.left < 4) {
+      menu.style.right = '';
+      menu.style.left = '4px';
+    } else if (box.right > window.innerWidth - 4) {
+      menu.style.left = '';
+      menu.style.right = '4px';
+    }
+  };
+  place();
+  const onScroll = (e: Event) => {
+    if (menu.contains(e.target as Node)) return; // scrolling the menu itself
+    if (openMenuEl !== menu) return window.removeEventListener('scroll', onScroll, true);
+    if (anchor.isConnected) return place();
+    window.removeEventListener('scroll', onScroll, true);
+    closeMenu();
+  };
+  window.addEventListener('scroll', onScroll, true);
   openMenuEl = menu;
   setTimeout(() => document.addEventListener('pointerdown', onOutside, { once: true }));
   function onOutside(e: Event) {
+    if (openMenuEl !== menu) return; // this menu is already gone: never close a newer one
     if (!menu.contains(e.target as Node)) closeMenu();
     else document.addEventListener('pointerdown', onOutside, { once: true });
   }

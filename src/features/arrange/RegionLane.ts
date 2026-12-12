@@ -1,7 +1,7 @@
 import { h } from '../../components/dom';
 import { t, type TextKey } from '../../i18n';
 import { store } from '../../state/store';
-import { BEATS_PER_BAR, uid, type EffectRegion, type RegionType, type Track } from '../../models';
+import { BEATS_PER_BAR, regionLayers, uid, type EffectRegion, type RegionType, type Track } from '../../models';
 
 /** Drag data of a time-effect chip (effects strip → a row). */
 export const DRAG_REGION = 'application/x-melo-region';
@@ -45,6 +45,9 @@ export function RegionLane(p: RegionLaneProps): HTMLElement {
   const bw = p.barWidth;
   const px = (beats: number) => (beats / BEATS_PER_BAR) * bw;
   const strip = h('div', { class: 'fxlane', 'data-track': p.track.id, title: t('region.stripHint') });
+  // Overlapping effects stack: each layer is its own line in the strip (and its own chain in the sound).
+  const layers = regionLayers(p.track.regions ?? []);
+  strip.style.setProperty('--fx-layers', String(Math.max(1, layers.count)));
 
   const place = (el: HTMLElement, start: number, length: number) => {
     el.style.left = `${px(start)}px`;
@@ -60,6 +63,7 @@ export function RegionLane(p: RegionLaneProps): HTMLElement {
       h('span', { class: 'region__edge region__edge--end' }),
     );
     place(el, r.start, r.length);
+    el.style.setProperty('--layer', String(layers.layer.get(r.id) ?? 0));
     strip.append(el);
   }
 

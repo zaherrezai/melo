@@ -1880,7 +1880,7 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
   left: 0;
   right: 0;
   bottom: 2px;
-  height: var(--fxlane-height);
+  height: calc(var(--fxlane-height) * var(--fx-layers, 1));
   border-radius: 4px;
   background: color-mix(in srgb, var(--color-text) 4%, transparent);
   cursor: crosshair;
@@ -1893,8 +1893,8 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 .region {
   --region-color: #8b7cf6;
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: calc(var(--fxlane-height) * var(--layer, 0));
+  height: calc(var(--fxlane-height) - 1px);
   display: flex;
   align-items: center;
   min-width: 6px;
@@ -2042,4 +2042,224 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   pointer-events: none;
   z-index: 4;
+}
+/* compact editing bar above the Arrange rows */
+.canvas-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px var(--space-2);
+  border-bottom: var(--border-width) solid var(--color-border);
+  min-height: 34px;
+  flex-wrap: wrap;
+}
+.canvas-bar .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.canvas-bar__sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-1);
+  background: var(--color-border);
+}
+.canvas-bar__spacer {
+  flex: 1;
+}
+.canvas-bar__count {
+  font-size: var(--fs-label);
+  color: var(--color-accent);
+  padding: 0 var(--space-1);
+}
+.clip__head {
+  position: relative;
+}
+.clip__menu {
+  margin-left: auto;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-surface) 70%, transparent);
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.clip__menu svg {
+  width: 14px;
+  height: 14px;
+}
+.clip__menu:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+.clip__rename {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--fs-label);
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--color-accent);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.region--distort,
+.region--crush {
+  --region-color: #f43f5e;
+}
+
+/* Sound panel: big palette squares, compact sliders (user: the squares must be seen, the sliders need not be big) */
+.shaper {
+  --pad-size: 168px;
+}
+@media (min-width: 900px) {
+  .shaper {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .shaper {
+    --pad-size: 112px;
+  }
+  .shaper .palette__pads {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.shaper__fx .macro {
+  gap: 0;
+}
+.shaper__fx .macro__label {
+  font-size: 11px;
+}
+.shaper__fx .macro__row {
+  gap: var(--space-1);
+}
+.shaper__fx .macro__word {
+  font-size: 10px;
+}
+.shaper__fx {
+  --slider-thumb: 12px;
+  --slider-track: 3px;
+}
+.shaper__fx .btn,
+.shaper__palette .btn {
+  height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--fs-label);
+}
+
+/* ---------- beat grid: add / remove drum rows ---------- */
+.beat__label {
+  position: sticky;
+}
+.beat__remove {
+  display: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  line-height: 15px;
+  text-align: center;
+  border-radius: 50%;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+.beat__label:hover .beat__remove,
+.beat__label:focus-visible .beat__remove {
+  display: inline-block;
+}
+.beat__label:hover .beat__key {
+  display: none;
+}
+.beat__remove:hover {
+  background: var(--color-danger, #ef4444);
+  color: #fff;
+}
+.beat__add {
+  position: sticky;
+  left: 0;
+  grid-column: 1;
+  border: 1px dashed var(--color-border-strong, var(--color-border));
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.beat__add:hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+@media (hover: none) {
+  .beat__remove {
+    display: inline-block;
+  }
+}
+
+/* ---------- drum picker ---------- */
+.drum-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 360px;
+  overflow-y: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-1, var(--color-bg));
+}
+.drum-picker__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.drum-picker__group > .label {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-label);
+  color: var(--color-text-faint);
+}
+.drum-picker__row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-1);
+  border-radius: var(--radius-control);
+}
+.drum-picker__row.is-shown {
+  background: var(--color-accent-soft);
+}
+.drum-picker__name {
+  font-size: var(--fs-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drum-picker__row.is-shown .drum-picker__name {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.drum-picker__sounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.drum-picker .chip.is-real::before {
+  content: '●';
+  margin-inline-end: 4px;
+  font-size: 7px;
+  vertical-align: middle;
+  color: #10b981;
+}
+@media (max-width: 600px) {
+  .drum-picker__row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
 }

@@ -12,4 +12,6 @@ export interface Pattern {
   soundParams?: Record<string, number>; // the sound's own "Advanced" settings (attack, release, ...)
   effects: Effects; // the sound chosen in Studio; becomes the row sound when dropped on an empty row
   plugins?: PluginSlot[]; // extra effects chosen in Studio; they play with every clip of this pattern
+  drumLanes?: string[]; // drums shown in the beat grid (ids from DRUM_LANES), when the user added or removed some
+  swing?: number; // 0..0.6: every second 16th note comes later, for a looser, swung groove
 }

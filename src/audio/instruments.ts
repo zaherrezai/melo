@@ -298,14 +298,32 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     const pool = Array.from({ length: 6 }, () => new Tone.PluckSynth(sound.options ?? {}).connect(tone));
     let next = 0;
     const active = new Map<number, Tone.PluckSynth>();
-    const voice = () => pool[next++ % pool.length];
+    // A pluck voice cannot be started earlier than a start already planned on it (Tone throws):
+    // take the next voice that is free at time t, and if none is, nudge the time just after its last start.
+    const lastStart = pool.map(() => 0);
+    const voice = (t: number): [Tone.PluckSynth, number] => {
+      for (let k = 0; k < pool.length; k++) {
+        const i = (next + k) % pool.length;
+        if (lastStart[i] < t) {
+          next = i + 1;
+          lastStart[i] = t;
+          return [pool[i], t];
+        }
+      }
+      const i = next++ % pool.length;
+      lastStart[i] += 0.001;
+      return [pool[i], lastStart[i]];
+    };
     apply();
     return {
-      trigger: (m, d, t) => voice().triggerAttackRelease(midiToHz(m), d, t),
+      trigger: (m, d, t) => {
+        const [v, at] = voice(t);
+        v.triggerAttackRelease(midiToHz(m), d, at);
+      },
       attack: (m, t) => {
-        const v = voice();
+        const [v, at] = voice(t);
         active.set(m, v);
-        v.triggerAttack(midiToHz(m), t);
+        v.triggerAttack(midiToHz(m), at);
       },
       release: (m, t) => {
         active.get(m)?.triggerRelease(t);

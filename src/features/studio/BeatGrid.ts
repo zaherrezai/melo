@@ -1,7 +1,7 @@
 import { h } from '../../components/dom';
 import type { Note, Pattern } from '../../models';
 import { BEATS_PER_BAR, uid } from '../../models';
-import { DRUM_LANES } from '../../audio/drums';
+import type { DrumLane } from '../../audio/drums';
 import { t, type TextKey } from '../../i18n';
 import type { PianoRollHandle } from './PianoRoll';
 
@@ -13,8 +13,12 @@ export interface BeatGridProps {
   getPattern: () => Pattern;
   onPreview: (pitch: number, velocity: number) => void;
   onCommit: () => void; // steps changed (save + undo point)
-  /** Show every drum, not only the main ones (drums that have hits are always shown). */
-  getShowAll?: () => boolean;
+  /** The drums to show, top to bottom. */
+  getLanes: () => DrumLane[];
+  /** "+ Add drum" under the rows. */
+  onAddDrum?: () => void;
+  /** × on a drum name: take that drum (and its hits) out of the beat. */
+  onRemoveLane?: (laneId: string) => void;
   /** The drum whose settings are open; clicking a drum name selects it. */
   getSelectedLane?: () => string | null;
   onSelectLane?: (laneId: string) => void;
@@ -78,9 +82,7 @@ export function BeatGrid(p: BeatGridProps): PianoRollHandle {
     columns = Array.from({ length: steps }, () => []);
     labels = new Map();
     const cells: HTMLElement[] = [];
-    const used = new Set(pattern.notes.map((n) => n.pitch));
-    const shown = DRUM_LANES.filter((l) => l.main || used.has(l.pitch) || p.getShowAll?.() || p.getSelectedLane?.() === l.id);
-    for (const lane of shown) {
+    for (const lane of p.getLanes()) {
       const name = t(`drum.${lane.id}` as TextKey);
       const selected = p.getSelectedLane?.() === lane.id;
       const label = h(
@@ -96,6 +98,18 @@ export function BeatGrid(p: BeatGridProps): PianoRollHandle {
         },
         h('span', {}, name),
         lane.key ? h('kbd', { class: 'beat__key' }, lane.key.replace('Key', '')) : null,
+        p.onRemoveLane
+          ? h('span', {
+              class: 'beat__remove',
+              role: 'button',
+              title: t('drums.remove'),
+              'aria-label': t('drums.remove'),
+              onClick: (e: MouseEvent) => {
+                e.stopPropagation();
+                p.onRemoveLane!(lane.id);
+              },
+            }, '×')
+          : null,
       );
       labels.set(lane.pitch, label);
       cells.push(label);
@@ -129,6 +143,8 @@ export function BeatGrid(p: BeatGridProps): PianoRollHandle {
         cells.push(cell);
       }
     }
+    if (p.onAddDrum)
+      cells.push(h('button', { type: 'button', class: 'beat__add', onClick: p.onAddDrum }, '+ ', t('drums.add')));
     grid.replaceChildren(...cells);
     const ps = playStep;
     const cs = cursorStep;

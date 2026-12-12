@@ -1,5 +1,5 @@
 import { h } from '../../components/dom';
-import { Toolbar, type ToolbarGroupDef } from '../../components/Toolbar';
+import { Toolbar, openMenu, type ToolbarGroupDef } from '../../components/Toolbar';
 import { Panel } from '../../components/Panel';
 import { Button } from '../../components/Button';
 import { MacroSlider } from '../../components/MacroSlider';
@@ -38,6 +38,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   const toolbarHost = h('div', { class: 'page__bar' });
   const libraryHost = h('div', { class: 'library' });
   const canvasHost = h('div', { class: 'arrange__canvas', dir: 'ltr' });
+  const canvasBar = h('div', { class: 'canvas-bar', role: 'toolbar', 'aria-label': t('arrange.editBar') });
   const settingsHost = h('div', { class: 'arrange__settings' });
   let playheadEl: HTMLElement | null = null;
 
@@ -91,6 +92,51 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       clip.trackId = trackId;
       clip.start = Math.max(0, bar);
     });
+  }
+
+  /** The small menu on a clip (⋯ button or right-click). */
+  function clipMenu(clip: Clip, view: HTMLElement, anchor: HTMLElement) {
+    if (!picked.has(clip.id)) {
+      picked.clear();
+      picked.add(clip.id);
+      store.setUi({ selection: { type: 'clip', id: clip.id } });
+      // Selecting redraws the clips: open the menu at the new button.
+      anchor = canvasHost.querySelector<HTMLElement>(`.clip[data-clip="${clip.id}"] .clip__menu`) ?? anchor;
+    }
+    openMenu(anchor, [
+      { id: 'edit', icon: 'pencil', label: t('arrange.editNotes'), onClick: () => editNotes(clip.patternId) },
+      { id: 'rename', icon: 'note', label: t('clips.name'), onClick: () => setTimeout(() => renameInline(clip.patternId)) },
+      { id: 'duplicate', icon: 'duplicate', label: t('arrange.duplicateShort'), onClick: duplicate },
+      { id: 'copy', icon: 'copy', label: t('arrange.copyShort'), onClick: () => void copy() },
+      { id: 'delete', icon: 'trash', label: t('arrange.deleteShort'), onClick: deleteSelected },
+    ]);
+    void view;
+  }
+
+  /** Rename a clip right on the timeline: its name turns into a text box (Enter or leaving it saves). */
+  function renameInline(patternId: string) {
+    const pattern = project().patterns.find((p) => p.id === patternId);
+    const nameEl = canvasHost.querySelector<HTMLElement>(`.clip[data-pattern="${patternId}"] .clip__name`);
+    if (!pattern || !nameEl) return;
+    const input = h('input', { class: 'clip__rename', value: pattern.name, 'aria-label': t('clips.name') }) as HTMLInputElement;
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      const name = input.value.trim();
+      if (save && name && name !== pattern.name) store.update(() => (pattern.name = name));
+      else renderCanvas();
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') finish(true);
+      if (e.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+    nameEl.replaceWith(input);
+    input.focus();
+    input.select();
   }
 
   /** Moves all picked clips together, by the same number of bars and rows as the one dragged. */
@@ -315,7 +361,6 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   // ---- rendering ----
   function renderToolbar() {
     const clip = selectedClip();
-    const something = picked.size > 0 || store.ui.selection?.type === 'region';
     const groups: ToolbarGroupDef[] = [
       { id: 'rows', items: [{ id: 'addRow', icon: 'plus', label: t('arrange.addRow'), showLabel: true, onClick: addRow, disabled: project().tracks.length >= MAX_ROWS }] },
       { id: 'length', low: true, content: [songLengthInput()] },
@@ -332,39 +377,48 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         low: true,
         items: [{ id: 'edit', icon: 'pencil', label: t('arrange.editNotes'), onClick: () => clip && editNotes(clip.patternId), disabled: !clip }],
       },
-      {
-        id: 'editing',
-        items: [
-          { id: 'copy', icon: 'copy', label: t('arrange.copy'), onClick: copy, disabled: !something },
-          { id: 'cut', icon: 'cut', label: t('arrange.cut'), onClick: cut, disabled: !something },
-          { id: 'paste', icon: 'paste', label: t('arrange.paste'), onClick: () => paste(), disabled: !clipboard.clips.length && !clipboard.regions.length },
-          { id: 'duplicate', icon: 'duplicate', label: t('arrange.duplicate'), onClick: duplicate, disabled: !something },
-          { id: 'selectAll', icon: 'selectAll', label: t('arrange.selectAll'), onClick: selectAll, disabled: !project().clips.length },
-          { id: 'delete', icon: 'trash', label: t('arrange.deleteSelected'), onClick: deleteSelected, disabled: !something },
-        ],
-      },
-      {
-        id: 'view',
-        low: true,
-        items: [
-          { id: 'zoomOut', icon: 'zoomOut', label: t('arrange.zoomOut'), onClick: () => setZoom(barW / 1.25), disabled: barW <= ZOOM_MIN },
-          { id: 'zoomIn', icon: 'zoomIn', label: t('arrange.zoomIn'), onClick: () => setZoom(barW * 1.25), disabled: barW >= ZOOM_MAX },
-          {
-            id: 'snap',
-            icon: 'magnet',
-            label: snapOn ? t('arrange.snapOn') : t('arrange.snapOff'),
-            active: snapOn,
-            onClick: () => {
-              snapOn = !snapOn;
-              localStorage.setItem('melo.arrangeSnap', snapOn ? 'on' : 'off');
-              renderToolbar();
-              renderCanvas();
-            },
-          },
-        ],
-      },
     ];
     toolbarHost.replaceChildren(Toolbar(groups));
+    renderCanvasBar();
+  }
+
+  /** Small editing bar right above the rows: pick several, undo, copy / paste, zoom, snap. */
+  let pickMode = false;
+  function renderCanvasBar() {
+    const something = picked.size > 0 || store.ui.selection?.type === 'region';
+    const btn = (icon: string, label: string, onClick: () => void, opts: { disabled?: boolean; active?: boolean } = {}) => {
+      const b = IconButton({ icon, label, onClick, disabled: opts.disabled, active: opts.active });
+      b.dataset.item = icon;
+      return b;
+    };
+    const sep = () => h('span', { class: 'canvas-bar__sep' });
+    canvasBar.replaceChildren(
+      btn('selectAll', pickMode ? t('arrange.pickModeOn') : t('arrange.pickMode'), () => ((pickMode = !pickMode), renderCanvasBar()), { active: pickMode }),
+      h('span', { class: 'canvas-bar__count' }, picked.size > 1 ? t('arrange.pickedCount', { n: picked.size }) : ''),
+      sep(),
+      btn('undo', t('arrange.undo'), () => store.undo(), { disabled: !store.canUndo }),
+      btn('redo', t('arrange.redo'), () => store.redo(), { disabled: !store.canRedo }),
+      sep(),
+      btn('copy', t('arrange.copy'), () => void copy(), { disabled: !something }),
+      btn('cut', t('arrange.cut'), cut, { disabled: !something }),
+      btn('paste', t('arrange.paste'), () => paste(), { disabled: !clipboard.clips.length && !clipboard.regions.length }),
+      btn('duplicate', t('arrange.duplicate'), duplicate, { disabled: !something }),
+      btn('trash', t('arrange.deleteSelected'), deleteSelected, { disabled: !something }),
+      h('span', { class: 'canvas-bar__spacer' }),
+      btn('zoomOut', t('arrange.zoomOut'), () => setZoom(barW / 1.25), { disabled: barW <= ZOOM_MIN }),
+      btn('zoomIn', t('arrange.zoomIn'), () => setZoom(barW * 1.25), { disabled: barW >= ZOOM_MAX }),
+      btn(
+        'magnet',
+        snapOn ? t('arrange.snapOn') : t('arrange.snapOff'),
+        () => {
+          snapOn = !snapOn;
+          localStorage.setItem('melo.arrangeSnap', snapOn ? 'on' : 'off');
+          renderCanvasBar();
+          renderCanvas();
+        },
+        { active: snapOn },
+      ),
+    );
   }
 
   /** Song length in bars; the canvas never gets shorter than the last clip. */
@@ -449,10 +503,24 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       const plugin = id ? getPlugin(id) : undefined;
       if (!plugin) return;
       e.preventDefault();
+      e.stopPropagation(); // a clip inside a row: only the clip gets it
       store.update(() => addPluginSlot(slots(), plugin.id));
       toast(t('toast.effectAdded', { fx: t(`plugin.${plugin.name}` as TextKey), target: targetName }));
       select();
     });
+  }
+
+  /** A click on an effect chip: the effect goes on the selected clip, else the selected row. */
+  function addEffectToSelection(pluginId: string) {
+    const plugin = getPlugin(pluginId);
+    if (!plugin) return;
+    const sel = store.ui.selection;
+    const clip = selectedClip();
+    const track = sel?.type === 'track' ? project().tracks.find((tr) => tr.id === sel.id) : undefined;
+    if (!clip && !track) return toast(t('arrange.pickTarget'));
+    const name = clip ? patternName(clip.patternId) : trackName(track!, project().tracks.indexOf(track!));
+    store.update(() => addPluginSlot(clip ? (clip.plugins ??= []) : (track!.plugins ??= []), plugin.id));
+    toast(t('toast.effectAdded', { fx: t(`plugin.${plugin.name}` as TextKey), target: name }));
   }
 
   /** Effects you can drag onto rows and clips (desktop); the settings panels also have "Add effect". */
@@ -465,7 +533,12 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       listPlugins('effect')
         .filter((p) => !core.has(p.id))
         .map((p) => {
-          const chip = h('span', { class: 'chip fx-chip', draggable: 'true', title: t('arrange.effectsHint') }, h('span', { html: iconSvg(p.icon ?? 'sliders') }), t(`plugin.${p.name}` as TextKey));
+          const chip = h(
+            'button',
+            { type: 'button', class: 'chip fx-chip', draggable: 'true', title: t('arrange.effectsHint'), onClick: () => addEffectToSelection(p.id) },
+            h('span', { html: iconSvg(p.icon ?? 'sliders') }),
+            t(`plugin.${p.name}` as TextKey),
+          );
           chip.addEventListener('dragstart', (e) => {
             e.dataTransfer?.setData(DRAG_PLUGIN, p.id);
             if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
@@ -641,7 +714,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     const up = (ev: PointerEvent) => {
       lane.removeEventListener('pointermove', move);
       box.remove();
-      if (!ev.shiftKey && !ev.ctrlKey && !ev.metaKey) picked.clear();
+      if (!pickMode && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) picked.clear();
       if (dragging) {
         const r = rect(ev);
         grid.querySelectorAll<HTMLElement>('.clip[data-clip]').forEach((el) => {
@@ -679,7 +752,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           const view = ClipView({ name: pattern.name, color, pattern, clip, selected: picked.has(clip.id) });
           view.addEventListener('pointerdown', (e) =>
             startDrag(e, { kind: 'clip', clipId: clip.id }, pattern.name, color, (ev) => {
-              if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
+              if (pickMode || ev.shiftKey || ev.ctrlKey || ev.metaKey) {
                 // Add to (or take out of) the picked clips.
                 if (picked.has(clip.id)) picked.delete(clip.id);
                 else picked.add(clip.id);
@@ -694,6 +767,17 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
             }),
           );
           view.addEventListener('dblclick', () => editNotes(clip.patternId));
+          const menuBtn = h('button', { type: 'button', class: 'clip__menu', title: t('arrange.clipMenu'), 'aria-label': t('arrange.clipMenu'), html: iconSvg('more') });
+          menuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+          menuBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            clipMenu(clip, view, menuBtn);
+          });
+          view.querySelector('.clip__head')?.append(menuBtn);
+          view.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            clipMenu(clip, view, menuBtn);
+          });
           acceptEffect(view, () => (clip.plugins ??= []), pattern.name, () => store.setUi({ selection: { type: 'clip', id: clip.id } }));
           return view;
         })
@@ -710,6 +794,8 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           silent: !trackPlays(track, project().tracks.some((tr) => tr.solo)),
         });
       acceptEffect(views[0], () => (track.plugins ??= []), trackName(track, index), () => store.setUi({ selection: { type: 'track', id: track.id } }));
+      // Dropped on an empty part of the row: the whole row gets it.
+      acceptEffect(views[1], () => (track.plugins ??= []), trackName(track, index), () => store.setUi({ selection: { type: 'track', id: track.id } }));
       RegionLane({
         lane: views[1],
         track,
@@ -981,7 +1067,9 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       e.preventDefault();
       fn();
     };
-    if (mod && key === 'c') run(() => void copy());
+    if (mod && key === 'z' && !e.shiftKey) run(() => store.undo());
+    else if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) run(() => store.redo());
+    else if (mod && key === 'c') run(() => void copy());
     else if (mod && key === 'x') run(cut);
     else if (mod && key === 'v') run(() => paste());
     else if (mod && key === 'd') run(duplicate);
@@ -1001,7 +1089,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     'div',
     { class: 'page page--arrange' },
     toolbarHost,
-    h('div', { class: 'page__content' }, h('section', { class: 'panel panel--flush' }, libraryHost), h('section', { class: 'panel panel--flush panel--canvas' }, canvasHost), settingsHost),
+    h('div', { class: 'page__content' }, h('section', { class: 'panel panel--flush' }, libraryHost), h('section', { class: 'panel panel--flush panel--canvas' }, canvasBar, canvasHost), settingsHost),
   );
   renderAll();
 

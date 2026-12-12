@@ -15,34 +15,53 @@ import * as Tone from 'tone';
  *   drum.<lane>.decay  length factor, 0.3..3
  */
 
+export type DrumGroup = 'kick' | 'snare' | 'hat' | 'cymbal' | 'tom' | 'perc';
+export const DRUM_GROUPS: DrumGroup[] = ['kick', 'snare', 'hat', 'cymbal', 'tom', 'perc'];
+
 export interface DrumLane {
   id: string;
   pitch: number; // General MIDI drum note
+  group: DrumGroup; // for the "Add drum" picker
   key?: string; // computer key (physical position)
-  main?: boolean; // shown without "More drums"
+  main?: boolean; // shown in a new beat before the user adds or removes drums
 }
 
 /** Top to bottom as shown in the beat grid. */
 export const DRUM_LANES: DrumLane[] = [
-  { id: 'crash', pitch: 49, key: 'KeyL', main: true },
-  { id: 'ride', pitch: 51 },
-  { id: 'openHat', pitch: 46, key: 'KeyF', main: true },
-  { id: 'closedHat', pitch: 42, key: 'KeyD', main: true },
-  { id: 'shaker', pitch: 70 },
-  { id: 'tambourine', pitch: 54 },
-  { id: 'cowbell', pitch: 56 },
-  { id: 'clave', pitch: 75 },
-  { id: 'triangle', pitch: 81 },
-  { id: 'bongo', pitch: 60 },
-  { id: 'highConga', pitch: 62 },
-  { id: 'lowConga', pitch: 64 },
-  { id: 'clap', pitch: 39, key: 'KeyG', main: true },
-  { id: 'snare', pitch: 38, key: 'KeyS', main: true },
-  { id: 'rim', pitch: 37, key: 'KeyH', main: true },
-  { id: 'highTom', pitch: 50, key: 'KeyK', main: true },
-  { id: 'midTom', pitch: 47 },
-  { id: 'lowTom', pitch: 45, key: 'KeyJ', main: true },
-  { id: 'kick', pitch: 36, key: 'KeyA', main: true },
+  { id: 'crash', pitch: 49, group: 'cymbal', key: 'KeyL', main: true },
+  { id: 'crash2', pitch: 57, group: 'cymbal' },
+  { id: 'ride', pitch: 51, group: 'cymbal' },
+  { id: 'ride2', pitch: 59, group: 'cymbal' },
+  { id: 'openHat', pitch: 46, group: 'hat', key: 'KeyF', main: true },
+  { id: 'closedHat', pitch: 42, group: 'hat', key: 'KeyD', main: true },
+  { id: 'pedalHat', pitch: 44, group: 'hat' },
+  { id: 'shaker', pitch: 70, group: 'perc' },
+  { id: 'tambourine', pitch: 54, group: 'perc' },
+  { id: 'cabasa', pitch: 69, group: 'perc' },
+  { id: 'sleighbells', pitch: 83, group: 'perc' },
+  { id: 'belltree', pitch: 84, group: 'perc' },
+  { id: 'cowbell', pitch: 56, group: 'perc' },
+  { id: 'agogoHigh', pitch: 67, group: 'perc' },
+  { id: 'agogoLow', pitch: 68, group: 'perc' },
+  { id: 'triangle', pitch: 81, group: 'perc' },
+  { id: 'clave', pitch: 75, group: 'perc' },
+  { id: 'guiro', pitch: 73, group: 'perc' },
+  { id: 'vibraslap', pitch: 58, group: 'perc' },
+  { id: 'whistle', pitch: 71, group: 'perc' },
+  { id: 'bongo', pitch: 60, group: 'perc' },
+  { id: 'lowBongo', pitch: 61, group: 'perc' },
+  { id: 'highConga', pitch: 62, group: 'perc' },
+  { id: 'lowConga', pitch: 64, group: 'perc' },
+  { id: 'tumba', pitch: 66, group: 'perc' },
+  { id: 'clap', pitch: 39, group: 'snare', key: 'KeyG', main: true },
+  { id: 'snare', pitch: 38, group: 'snare', key: 'KeyS', main: true },
+  { id: 'snare2', pitch: 40, group: 'snare' },
+  { id: 'rim', pitch: 37, group: 'snare', key: 'KeyH', main: true },
+  { id: 'highTom', pitch: 50, group: 'tom', key: 'KeyK', main: true },
+  { id: 'midTom', pitch: 47, group: 'tom' },
+  { id: 'lowTom', pitch: 45, group: 'tom', key: 'KeyJ', main: true },
+  { id: 'kick', pitch: 36, group: 'kick', key: 'KeyA', main: true },
+  { id: 'kick2', pitch: 35, group: 'kick' },
 ];
 
 export const DRUM_KEYS: Record<string, number> = Object.fromEntries(DRUM_LANES.filter((l) => l.key).map((l) => [l.key!, l.pitch]));
@@ -156,7 +175,13 @@ const tone = (o: { freqs: number[]; type: 'sine' | 'square' | 'triangle'; decay:
 
 // ---------- recorded sounds ----------
 
-const SAMPLE_FILES = ['kick', 'snare', 'rim', 'rimshot', 'closedHat', 'halfHat', 'pedalHat', 'openHat', 'crash', 'ride', 'rideBell', 'highTom', 'lowTom', 'cowbell', 'clave', 'highConga', 'lowConga', 'shaker', 'tambourine', 'triangle', 'bongo'];
+const SAMPLE_FILES = [
+  'kick', 'snare', 'rim', 'rimshot', 'closedHat', 'halfHat', 'pedalHat', 'openHat', 'crash', 'ride', 'rideBell', 'highTom', 'lowTom',
+  'cowbell', 'clave', 'highConga', 'lowConga', 'shaker', 'tambourine', 'triangle', 'bongo',
+  'kickDry', 'snareFlam', 'snareRoll', 'snareMuted', 'snareSoft', 'snareOff', 'stickShot', 'crashSizzle', 'flatRide', 'hatQuarter', 'tomMuted', 'tomRim',
+  'lofiKick', 'lofiSnare', 'lofiRim', 'lofiHat', 'lofiOpenHat', 'lofiRide', 'lofiCrash', 'lofiTom',
+  'lowBongo', 'tumba', 'agogoHigh', 'agogoLow', 'cabasa', 'guiro', 'sleighbells', 'vibraslap', 'whistle', 'belltree',
+];
 const drumBuffers = new Map<string, AudioBuffer>();
 let drumLoad: Promise<boolean> | null = null;
 
@@ -222,6 +247,8 @@ const sample = (file: string, o: { db?: number; tune?: number } = {}): Recipe =>
 export const DRUM_VARIANTS: Record<string, Record<string, Recipe>> = {
   kick: {
     real: sample('kick'),
+    realDry: sample('kickDry'),
+    realLofi: sample('lofiKick'),
     acoustic: membrane(55, { pitchDecay: 0.03, octaves: 4, decay: 0.35, db: -4, click: -20 }),
     boom808: membrane(42, { pitchDecay: 0.09, octaves: 5, decay: 1.2, db: -4 }),
     punchy: membrane(50, { pitchDecay: 0.02, octaves: 6, decay: 0.45, db: -8, drive: 0.35, click: -16 }),
@@ -230,6 +257,12 @@ export const DRUM_VARIANTS: Record<string, Record<string, Recipe>> = {
   },
   snare: {
     real: sample('snare'),
+    realSoft: sample('snareSoft'),
+    realMuted: sample('snareMuted'),
+    realFlam: sample('snareFlam'),
+    realOff: sample('snareOff'),
+    realStick: sample('stickShot'),
+    realLofi: sample('lofiSnare'),
     acoustic: noise({ filter: 'highpass', hz: 1200, decay: 0.2, db: -13, body: { hz: 190, decay: 0.12, db: -12 } }),
     tight: noise({ filter: 'highpass', hz: 2000, decay: 0.12, db: -10, body: { hz: 230, decay: 0.08, db: -10 } }),
     lofi: noise({ type: 'pink', filter: 'lowpass', hz: 3500, decay: 0.16, db: -10, body: { hz: 180, decay: 0.1, db: -12 } }),
@@ -245,18 +278,24 @@ export const DRUM_VARIANTS: Record<string, Record<string, Recipe>> = {
     real: sample('closedHat'),
     realHalf: sample('halfHat'),
     realPedal: sample('pedalHat'),
+    realQuarter: sample('hatQuarter'),
+    realLofi: sample('lofiHat'),
     metal: metal({ hz: 320, harmonicity: 5.1, modulationIndex: 32, resonance: 4500, decay: 0.05, db: -24 }),
     electronic: noise({ filter: 'highpass', hz: 7000, decay: 0.04, db: -14 }),
     lofi: noise({ type: 'pink', filter: 'bandpass', hz: 6000, q: 0.7, decay: 0.05, db: -10 }),
   },
   openHat: {
     real: sample('openHat'),
+    realQuarter: sample('hatQuarter'),
+    realLofi: sample('lofiOpenHat'),
     metal: metal({ hz: 320, harmonicity: 5.1, modulationIndex: 32, resonance: 4500, decay: 0.35, db: -24 }),
     electronic: noise({ filter: 'highpass', hz: 7000, decay: 0.3, db: -15 }),
     lofi: noise({ type: 'pink', filter: 'bandpass', hz: 6000, q: 0.7, decay: 0.3, db: -11 }),
   },
   crash: {
     real: sample('crash'),
+    realSizzle: sample('crashSizzle'),
+    realLofi: sample('lofiCrash'),
     crash: metal({ hz: 300, harmonicity: 3.1, modulationIndex: 20, resonance: 5000, decay: 1.4, db: -26, wash: { hz: 4000, decay: 1.5, db: -20 } }),
     splash: metal({ hz: 420, harmonicity: 3.7, modulationIndex: 24, resonance: 6000, decay: 0.6, db: -26, wash: { hz: 5000, decay: 0.6, db: -20 } }),
     electronic: noise({ filter: 'highpass', hz: 3500, decay: 1.6, db: -16 }),
@@ -264,6 +303,8 @@ export const DRUM_VARIANTS: Record<string, Record<string, Recipe>> = {
   ride: {
     real: sample('ride'),
     realBell: sample('rideBell'),
+    realFlat: sample('flatRide'),
+    realLofi: sample('lofiRide'),
     ride: metal({ hz: 500, harmonicity: 5.8, modulationIndex: 16, resonance: 7000, decay: 1.2, db: -26 }),
     bell: metal({ hz: 700, harmonicity: 2.1, modulationIndex: 8, resonance: 8000, decay: 0.9, db: -24 }),
   },
@@ -291,11 +332,25 @@ export const DRUM_VARIANTS: Record<string, Record<string, Recipe>> = {
   rim: {
     real: sample('rim'),
     realShot: sample('rimshot'),
+    realLofi: sample('lofiRim'),
     rim: membrane(520, { pitchDecay: 0.005, octaves: 0.5, decay: 0.04, db: -10 }),
     click: noise({ filter: 'bandpass', hz: 1800, q: 3, decay: 0.02, db: -4 }),
   },
   triangle: { real: sample('triangle') },
   bongo: { real: sample('bongo') },
+  lowBongo: { real: sample('lowBongo') },
+  tumba: { real: sample('tumba') },
+  agogoHigh: { real: sample('agogoHigh') },
+  agogoLow: { real: sample('agogoLow') },
+  cabasa: { real: sample('cabasa') },
+  guiro: { real: sample('guiro') },
+  sleighbells: { real: sample('sleighbells') },
+  vibraslap: { real: sample('vibraslap') },
+  whistle: { real: sample('whistle') },
+  belltree: { real: sample('belltree') },
+  pedalHat: { real: sample('pedalHat'), realQuarter: sample('hatQuarter') },
+  crash2: { realSizzle: sample('crashSizzle'), real: sample('crash', { tune: 2 }), realLofi: sample('lofiCrash') },
+  ride2: { realFlat: sample('flatRide'), realBell: sample('rideBell'), real: sample('ride') },
   highTom: {
     real: sample('highTom'),
     acoustic: membrane(165, { pitchDecay: 0.03, octaves: 2, decay: 0.35, db: -8 }),
@@ -308,12 +363,32 @@ export const DRUM_VARIANTS: Record<string, Record<string, Recipe>> = {
   },
   lowTom: {
     real: sample('lowTom'),
+    realMuted: sample('tomMuted'),
+    realRim: sample('tomRim'),
+    realLofi: sample('lofiTom'),
     acoustic: membrane(100, { pitchDecay: 0.03, octaves: 2, decay: 0.4, db: -8 }),
     electronic: membrane(105, { pitchDecay: 0.2, octaves: 2.5, decay: 0.7, db: -8 }),
   },
 };
 
+// Second kick / snare: the same sounds in another order, so a beat can have two different ones.
+{
+  const { realDry, ...kicks } = DRUM_VARIANTS.kick;
+  DRUM_VARIANTS.kick2 = { boom808: kicks.boom808, realDry, ...kicks };
+  const { realOff, ...snares } = DRUM_VARIANTS.snare;
+  DRUM_VARIANTS.snare2 = { realOff, realRoll: sample('snareRoll'), ...snares };
+}
+
 export const variantIds = (lane: string) => Object.keys(DRUM_VARIANTS[lane] ?? {});
+
+/**
+ * The drums shown in a beat, top to bottom: the clip's own list if the user added or removed drums,
+ * else the kit's list (or the main drums); drums that have hits are always shown.
+ */
+export function shownLanes(chosen: string[] | undefined, kit: DrumKitOptions | undefined, usedPitches: Set<number>): DrumLane[] {
+  const ids = new Set(chosen ?? kit?.lanes ?? DRUM_LANES.filter((l) => l.main).map((l) => l.id));
+  return DRUM_LANES.filter((l) => ids.has(l.id) || usedPitches.has(l.pitch));
+}
 
 /** Kit settings (presets.json → instruments[].options for kind "drums"). */
 export interface DrumKitOptions {
@@ -321,6 +396,7 @@ export interface DrumKitOptions {
   tune?: Record<string, number>; // lane -> semitones
   decay?: Record<string, number>; // lane -> length factor
   level?: Record<string, number>; // lane -> dB
+  lanes?: string[]; // drums shown in a new beat with this kit (default: the main ones)
 }
 
 /** One drum's current settings: the user's change, else the kit's, else neutral. */

@@ -604,24 +604,25 @@
       },
       "options": {
         "sounds": {
-          "clap": "snap"
+          "kick": "realLofi",
+          "snare": "realLofi",
+          "clap": "snap",
+          "closedHat": "realLofi",
+          "openHat": "realLofi",
+          "crash": "realLofi",
+          "ride": "realLofi",
+          "rim": "realLofi",
+          "lowTom": "realLofi"
         },
         "tune": {
-          "kick": -2,
-          "snare": -3,
-          "closedHat": -3,
-          "openHat": -3,
-          "crash": -4,
-          "ride": -3,
+          "kick": -1,
+          "snare": -2,
           "highTom": -3,
-          "midTom": -3,
-          "lowTom": -3,
-          "rim": -2
+          "midTom": -3
         },
         "decay": {
           "crash": 0.5,
-          "openHat": 0.6,
-          "snare": 0.7
+          "openHat": 0.7
         },
         "level": {
           "closedHat": -3
@@ -713,6 +714,153 @@
         "decay": {
           "kick": 0.8
         }
+      }
+    },
+    {
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "id": "drumsDry",
+      "options": {
+        "sounds": {
+          "kick": "realDry",
+          "snare": "realMuted",
+          "closedHat": "real",
+          "openHat": "realQuarter",
+          "rim": "real",
+          "lowTom": "realMuted",
+          "clap": "snap"
+        },
+        "decay": {
+          "openHat": 0.6,
+          "crash": 0.6
+        },
+        "lanes": [
+          "crash",
+          "openHat",
+          "closedHat",
+          "clap",
+          "snare",
+          "rim",
+          "highTom",
+          "lowTom",
+          "kick",
+          "tambourine"
+        ]
+      }
+    },
+    {
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "id": "drumsLatin",
+      "options": {
+        "sounds": {
+          "kick": "realDry",
+          "clap": "clap"
+        },
+        "lanes": [
+          "closedHat",
+          "cowbell",
+          "agogoHigh",
+          "agogoLow",
+          "clave",
+          "guiro",
+          "cabasa",
+          "shaker",
+          "bongo",
+          "lowBongo",
+          "highConga",
+          "lowConga",
+          "tumba",
+          "kick"
+        ]
+      }
+    },
+    {
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "id": "drumsHand",
+      "options": {
+        "sounds": {
+          "kick": "realDry",
+          "clap": "snap"
+        },
+        "tune": {
+          "tumba": -2,
+          "lowConga": -1
+        },
+        "lanes": [
+          "sleighbells",
+          "tambourine",
+          "shaker",
+          "triangle",
+          "bongo",
+          "lowBongo",
+          "highConga",
+          "lowConga",
+          "tumba",
+          "clap",
+          "kick"
+        ]
+      }
+    },
+    {
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "id": "drumsBig",
+      "options": {
+        "sounds": {
+          "kick": "real",
+          "snare": "realFlam",
+          "crash": "realSizzle",
+          "closedHat": "realQuarter",
+          "clap": "big"
+        },
+        "tune": {
+          "kick": -2,
+          "snare": -2,
+          "highTom": -2,
+          "midTom": -2,
+          "lowTom": -2
+        },
+        "level": {
+          "kick": 2,
+          "snare": 1
+        },
+        "lanes": [
+          "crash",
+          "crash2",
+          "ride",
+          "openHat",
+          "closedHat",
+          "clap",
+          "snare",
+          "snare2",
+          "highTom",
+          "midTom",
+          "lowTom",
+          "kick",
+          "kick2"
+        ]
       }
     },
     {

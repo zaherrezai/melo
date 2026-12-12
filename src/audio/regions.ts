@@ -1,12 +1,13 @@
 import * as Tone from 'tone';
 import type { EffectRegion } from '../models';
+import { crushCurve } from './plugins/builtin';
 
 /**
  * Effect regions of one Arrange row (see models/Region.ts), as one always-present chain after the row's
  * effects. Outside a region every stage is neutral; a region automates its stage from its start to its end
  * and then puts it back. All nodes are made in the constructor (needed for offline rendering).
  *
- *   input -> pitch up -> pitch down -> low-pass -> high-pass -> pan -> gate -> fade -> output
+ *   input -> pitch up -> pitch down -> low-pass -> high-pass -> [dry | distortion | bit crush] -> pan -> gate -> fade -> output
  *                                                                                └─> echo send -> echo -> output
  */
 
@@ -26,6 +27,11 @@ export class RegionFx {
   private down = new Tone.PitchShift({ pitch: -0.001, windowSize: WINDOW, wet: 0 }) 
   private lp = new Tone.Filter({ type: 'lowpass', frequency: OPEN, Q: 0.8, rolloff: -24 });
   private hp = new Tone.Filter({ type: 'highpass', frequency: 10, Q: 0.7 });
+  private dry = new Tone.Gain(1);
+  private dist = new Tone.Distortion({ distortion: 0.9, wet: 1, oversample: '2x' });
+  private distOut = new Tone.Gain(0);
+  private crusher = new Tone.WaveShaper(crushCurve(3), 4096);
+  private crushOut = new Tone.Gain(0);
   private panner = new Tone.Panner({ pan: 0, channelCount: 2 }); // channelCount 2: Tone's default 1 would make the row mono
   private gate = new Tone.Gain(1);
   private fade = new Tone.Gain(1);
@@ -33,7 +39,9 @@ export class RegionFx {
   private echo = new Tone.FeedbackDelay({ delayTime: 0.3, feedback: 0.45, wet: 1 });
 
   constructor() {
-    this.input.chain(this.up, this.down, this.lp, this.hp, this.panner, this.gate, this.fade, this.output);
+    this.input.chain(this.up, this.down, this.lp, this.hp, this.dry, this.panner, this.gate, this.fade, this.output);
+    this.hp.chain(this.dist, this.distOut, this.panner);
+    this.hp.chain(this.crusher, this.crushOut, this.panner);
     this.fade.connect(this.send);
     this.send.chain(this.echo, this.output);
   }
@@ -52,6 +60,9 @@ export class RegionFx {
     set(this.gate.gain, 1);
     set(this.fade.gain, 1);
     set(this.send.gain, 0);
+    set(this.dry.gain, 1);
+    set(this.distOut.gain, 0);
+    set(this.crushOut.gain, 0);
   }
 
   /** Schedules one region from `t` (audio time); `spb` = seconds per beat. */
@@ -94,6 +105,14 @@ export class RegionFx {
         const step = spb / 8;
         for (let x = step; x < len; x += step) p.linearRampToValueAtTime(0.9 * a * Math.sin((2 * Math.PI * x) / (2 * spb)), t + x);
         p.linearRampToValueAtTime(0, end);
+        return;
+      }
+      case 'distort':
+      case 'crush': {
+        const out = r.type === 'distort' ? this.distOut.gain : this.crushOut.gain;
+        const level = r.type === 'distort' ? 0.35 * a : 0.9 * a; // distortion is much louder: matched by ear-level numbers
+        this.ramp(out, 0, level, t, t + 0.01, 'lin', 0, end);
+        this.ramp(this.dry.gain, 1, 1 - 0.9 * a, t, t + 0.01, 'lin', 1, end);
         return;
       }
       case 'echoThrow': {
@@ -154,6 +173,7 @@ export class RegionFx {
   }
 
   dispose(): void {
+    [this.dry, this.dist, this.distOut, this.crusher, this.crushOut].forEach((n) => n.dispose());
     [this.input, this.output, this.up, this.down, this.lp, this.hp, this.panner, this.gate, this.fade, this.send, this.echo].forEach((n) => n.dispose());
   }
 }

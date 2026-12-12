@@ -248,3 +248,25 @@ VST/AU plugins cannot run in a browser at all.
 - **Ruler**: click = `engine.seek` (when stopped it sets `cue`, where Play starts; switches the engine to song mode);
   drag = `project.songLoop` (beats, bar-snapped) and turns loop on; × clears it. The playhead is always shown in Arrange and
   has a draggable grip. Zoom (`melo.arrangeZoom`, 20–180 px per bar) and snap (beat / quarter beat, `melo.arrangeSnap`).
+
+## Round 10: drums, stacked effects, undo, compact Arrange tools
+
+- **Preview instruments** (`engine.previewInstrument`): at most 2 alive (the Studio's sound + the newest tried); others get
+  `releaseAll` and are disposed after 2.5 s. Only the draft's own sound gets the draft's soundParams/palette. Too many live
+  instruments overloaded the CPU and made every sound crackle ("styles pile up" bug).
+- **Studio sound list** follows the Melody/Drums switch: melody shows only non-drum sounds (with category chips), drums only kits.
+- **Drums**: 34 lanes in `DRUM_GROUPS` (kick, snare, hat, cymbal, tom, perc); 51 recorded MP3s (Virtuosity Drums, CC0,
+  `scripts/build-drums.py`). `Pattern.drumLanes` = the rows shown in the beat grid (else the kit's `lanes`, else the main 9;
+  rows with hits always show, `shownLanes`). "Add drum" (grid button and Studio panel) opens `drumPicker`: groups → drums →
+  sound chips (green dot = recorded); a click adds the row with that sound. × on a row label removes the row and its hits.
+  `Pattern.swing` 0–0.6: `engine.swingBeat` delays the 16th between 8ths by `swing × 0.2` beat (live, offline, Studio).
+  New kits: drumsDry, drumsLatin, drumsHand, drumsBig.
+- **Effects**: chips in Arrange are buttons too (click = add to the picked clip, else the picked row). New plugins Fuzz,
+  Drive, Crush, Phaser, Wah; new time effects distort and crush. Overlapping time effects on one row are stacked:
+  `regionLayers` gives each a layer, `engine.regionFor` makes one RegionFx per layer in series; the strip grows one line per layer.
+- **Undo/redo** in the store: JSON snapshots after each 'project' update ('sound' updates debounced 400 ms), max 80.
+  Arrange: canvas bar (pick mode, undo, redo, copy, cut, paste, duplicate, delete, zoom, snap), Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z.
+- **Clip menu** (⋯ on each clip, or right-click): edit notes, rename in place, duplicate, copy, delete.
+- **Menus** (`openMenu`): stay inside the window, follow their button when the page scrolls, and an old menu's outside-click
+  listener never closes a newer menu (that bug closed the second menu opened).
+- PluckSynth voices: never start a voice earlier than a start already planned on it (Tone throws).

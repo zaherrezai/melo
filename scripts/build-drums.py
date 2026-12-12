@@ -28,6 +28,28 @@ DRUMS = {
     'rideBell':   ({'oh': 'ride', 'room': 'ride'}, 'ride_bell', {'oh': 1.0, 'room': 0.4}, 2.5),
     'highTom':    ({'mid': 'htom', 'oh': 'htom', 'room': 'htom'}, 'htom_center', {'mid': 0.9, 'oh': 0.6, 'room': 0.4}, 1.5),
     'lowTom':     ({'mid': 'ltom', 'oh': 'ltom', 'room': 'ltom'}, 'ltom_center', {'mid': 0.9, 'oh': 0.6, 'room': 0.4}, 1.8),
+    # more articulations (round 10: "more and more interesting drums")
+    'kickDry':    ({'kickmic': 'kick', 'oh': 'kick', 'room': 'kick'}, 'kick_snoff', {'kickmic': 1.0, 'oh': 0.4, 'room': 0.2}, 1.0),
+    'snareFlam':  ({'snaremic': 'snare', 'oh': 'snare', 'room': 'snare'}, 'snare_flam', {'snaremic': 0.9, 'oh': 0.6, 'room': 0.4}, 1.2),
+    'snareRoll':  ({'snaremic': 'snare', 'oh': 'snare', 'room': 'snare'}, 'snare_buzz', {'snaremic': 0.9, 'oh': 0.6, 'room': 0.4}, 1.0),
+    'snareMuted': ({'snaremic': 'snare', 'oh': 'snare', 'room': 'snare'}, 'snare_muted', {'snaremic': 1.0, 'oh': 0.4, 'room': 0.2}, 0.6),
+    'snareSoft':  ({'snaremic': 'snare', 'oh': 'snare', 'room': 'snare'}, 'snare_offcenter', {'snaremic': 0.9, 'oh': 0.6, 'room': 0.4}, 1.0),
+    'snareOff':   ({'snaremic': 'snareoff', 'oh': 'snareoff', 'room': 'snareoff'}, 'snareoff_center', {'snaremic': 0.9, 'oh': 0.6, 'room': 0.4}, 1.0),
+    'stickShot':  ({'snaremic': 'snare', 'oh': 'snare', 'room': 'snare'}, 'snare_stickshot1', {'snaremic': 0.9, 'oh': 0.6, 'room': 0.4}, 0.6),
+    'crashSizzle':({'oh': 'crash', 'room': 'crash'}, 'crash_sizzle', {'oh': 1.0, 'room': 0.4}, 3.5),
+    'flatRide':   ({'oh': 'flatride', 'room': 'flatride'}, 'flatride_ride', {'oh': 1.0, 'room': 0.4}, 2.0),
+    'hatQuarter': ({'oh': 'hh', 'room': 'hh'}, 'hh_34', {'oh': 1.0, 'room': 0.3}, 1.2),
+    'tomMuted':   ({'mid': 'ltom', 'oh': 'ltom', 'room': 'ltom'}, 'ltom_muted', {'mid': 0.9, 'oh': 0.6, 'room': 0.4}, 0.8),
+    'tomRim':     ({'mid': 'ltom', 'oh': 'ltom', 'room': 'ltom'}, 'ltom_rimshot', {'mid': 0.9, 'oh': 0.6, 'room': 0.4}, 1.5),
+    # the "lofi" microphone of the whole kit: small, crunchy, perfect for lo-fi beats
+    'lofiKick':   ({'lofi': 'kick'}, 'kick_snon', {'lofi': 1.0}, 1.0),
+    'lofiSnare':  ({'lofi': 'snare'}, 'snare_center', {'lofi': 1.0}, 1.0),
+    'lofiRim':    ({'lofi': 'snare'}, 'snare_crossstick', {'lofi': 1.0}, 0.5),
+    'lofiHat':    ({'lofi': 'hh'}, 'hh_closed', {'lofi': 1.0}, 0.4),
+    'lofiOpenHat':({'lofi': 'hh'}, 'hh_open', {'lofi': 1.0}, 1.5),
+    'lofiRide':   ({'lofi': 'ride'}, 'ride_ride', {'lofi': 1.0}, 2.0),
+    'lofiCrash':  ({'lofi': 'crash'}, 'crash_crash', {'lofi': 1.0}, 3.0),
+    'lofiTom':    ({'lofi': 'ltom'}, 'ltom_center', {'lofi': 1.0}, 1.2),
 }
 # percussion: folder under Samples/perc/<mic>/, file pattern, seconds
 PERC = {
@@ -39,6 +61,16 @@ PERC = {
     'tambourine': ('tambourine', 'Tamb1_Shake', 0.8),
     'triangle':   ('triangle', 'Triangle1_HitM_v1', 2.0),
     'bongo':      ('bongoh', 'BongoH_Hit1_v3_rr1', 0.6),
+    'lowBongo':   ('bongol', 'BongoL_Hit1_v3_rr1', 0.7),
+    'tumba':      ('tumba', 'Tumba_24_HitN_101_127_rr1', 1.0),
+    'agogoHigh':  ('agogo', 'Agogo_High_v2_rr1', 0.8),
+    'agogoLow':   ('agogo', 'Agogo_Low_v2_rr1', 0.8),
+    'cabasa':     ('cabasa', 'Cabasa1_Rub_v2_rr1', 0.5),
+    'guiro':      ('guiro', 'Guiro_Fast_rr1', 0.8),
+    'sleighbells':('sleighbells', 'Sleighbells_Hit_rr1', 1.2),
+    'vibraslap':  ('vibraslap', 'Vibraslap1_1_Hit_71_127_rr1', 1.5),
+    'whistle':    ('whistle', 'BallWhistle_Short-001', 0.6),
+    'belltree':   ('belltree', 'BellTree_Stroke_rr1', 2.5),
 }
 
 def run(*a, **k):

@@ -6,6 +6,7 @@ import { PluginChain } from './plugins/chain';
 import { RegionFx } from './regions';
 import type { PluginSlot } from './plugins/types';
 import type { Clip, Effects, EffectRegion, Note, Pattern, Project, Track } from '../models';
+import { regionLayers } from '../models';
 import { BEATS_PER_BAR } from '../models';
 
 /**
@@ -31,7 +32,7 @@ interface BuiltSchedule {
   buses: Map<string, BusInfo>; // one insert chain per row (or the Studio), plus one per clip pattern with its own extra effects
   notes: ScheduledNote[];
   lengthBeats: number;
-  regions: { bus: string; region: EffectRegion }[]; // effect regions, by row bus
+  regions: { bus: string; layer: number; region: EffectRegion }[]; // effect regions, by row bus and layer (overlaps stack)
 }
 
 /** An insert chain; `to` is the bus it feeds (null = master). */
@@ -39,7 +40,7 @@ interface BusInfo {
   slots: PluginSlot[];
   to: string | null;
   gainDb?: number; // row volume
-  regions?: boolean; // the row has effect regions: a RegionFx sits after its effects
+  regions?: number; // layers of effect regions: that many RegionFx in series after the row's effects
 }
 
 const SLIDE = presets.slide;
@@ -66,6 +67,16 @@ export interface Audition {
   lengthBeats: number;
 }
 
+/**
+ * Swing: every second 16th note (the "and-a" between beats) is played a little late.
+ * 0 = straight; 0.6 = very bouncy (about half a 16th late).
+ */
+export function swingBeat(start: number, swing = 0): number {
+  if (!swing) return start;
+  const inEighth = start % 0.5;
+  return Math.abs(inEighth - 0.25) < 0.02 ? start + Math.min(0.6, swing) * 0.2 : start;
+}
+
 const patternBus = (trackId: string, patternId: string) => `${trackId}>${patternId}`;
 const clipBus = (trackId: string, clipId: string) => `${trackId}>c:${clipId}`;
 
@@ -82,7 +93,8 @@ function buildSchedule(project: Project, mode: PlayMode, audition: Audition | nu
     buses.set(STUDIO_BUS, { slots: p.plugins ?? [], to: null });
     for (const n of audition?.notes ?? p.notes) {
       const dur = n.duration * secPerBeat;
-      notes.push({ beat: n.start, groupKey: key, play: (inst, t) => inst.trigger(n.pitch, dur, t, n.velocity) });
+      const beat = audition ? n.start : swingBeat(n.start, p.swing);
+      notes.push({ beat, groupKey: key, play: (inst, t) => inst.trigger(n.pitch, dur, t, n.velocity) });
     }
     return { groups, buses, notes, lengthBeats: audition?.lengthBeats ?? p.bars * BEATS_PER_BAR, regions: [] };
   }
@@ -93,9 +105,10 @@ function buildSchedule(project: Project, mode: PlayMode, audition: Audition | nu
   const regions: BuiltSchedule['regions'] = [];
   for (const track of project.tracks) {
     const rs = track.regions ?? [];
-    buses.set(track.id, { slots: track.plugins ?? [], to: null, gainDb: track.volume ?? 0, regions: rs.length > 0 });
+    const layers = regionLayers(rs);
+    buses.set(track.id, { slots: track.plugins ?? [], to: null, gainDb: track.volume ?? 0, regions: layers.count });
     for (const region of rs) {
-      regions.push({ bus: track.id, region });
+      regions.push({ bus: track.id, layer: layers.layer.get(region.id) ?? 0, region });
       endBar = Math.max(endBar, Math.ceil((region.start + region.length) / BEATS_PER_BAR));
     }
     const trackClips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
@@ -148,7 +161,7 @@ function scheduleClip(
     const vel = n.velocity * level;
     let play: ScheduledNote['play'] = (inst, t) => inst.trigger(pitch, dur, t, vel);
     if (drums) {
-      out.push({ beat: base + n.start, groupKey: key, play });
+      out.push({ beat: base + swingBeat(n.start, pattern.swing), groupKey: key, play });
       continue;
     }
 
@@ -160,7 +173,7 @@ function scheduleClip(
       const g = Math.min(glideSec, dur * 0.9);
       play = (inst, t) => inst.glide(pitch, target, t, dur, Math.max(0.001, dur - g), g, vel);
     }
-    out.push({ beat: base + n.start, groupKey: key, play });
+    out.push({ beat: base + swingBeat(n.start, pattern.swing), groupKey: key, play });
   }
 }
 
@@ -199,7 +212,7 @@ class Engine {
   private masterChain: PluginChain | null = null;
   private buses = new Map<string, PluginChain>();
   private busGains = new Map<string, Tone.Gain>(); // row volume, after the row's effects
-  private regionFx = new Map<string, RegionFx>(); // effect regions of a row, between its effects and its volume
+  private regionFx = new Map<string, RegionFx[]>(); // effect-region layers of a row, in series between its effects and its volume
   private cue = 0; // where Play starts in the song when stopped (beats), set by clicking the ruler
   private groups = new Map<string, Group & { presetId: string }>();
   private previewChain: EffectChain | null = null;
@@ -341,9 +354,11 @@ class Engine {
       g?.inst.setPalette(info.effects.palette);
     }
     this.previewChain?.apply(this.getProject().draft.effects);
-    this.previewInsts.forEach((inst) => {
-      inst.setParams(this.getProject().draft.soundParams);
-      inst.setPalette(this.getProject().draft.effects.palette);
+    // Only the Studio's own sound takes the Studio's settings: another sound would be bent out of shape by them.
+    const draft = this.getProject().draft;
+    this.previewInsts.forEach((inst, id) => {
+      inst.setParams(id === draft.presetId ? draft.soundParams : undefined);
+      inst.setPalette(id === draft.presetId ? draft.effects.palette : undefined);
     });
     this.syncPlugins();
   }
@@ -404,36 +419,46 @@ class Engine {
   }
 
   /** Effect regions: neutral at every pass over the start (and each loop), then each region at its start. */
-  private scheduleRegions(built: BuiltSchedule, project: Project, at: (cb: (time: number) => void, beat: number) => void, fxFor: (bus: string) => RegionFx | undefined): void {
+  private scheduleRegions(built: BuiltSchedule, project: Project, at: (cb: (time: number) => void, beat: number) => void, fxFor: (bus: string) => RegionFx[]): void {
     const spb = 60 / project.tempo;
     const used = new Set(built.regions.map((r) => r.bus));
+    const loopStart = this.mode === 'song' ? (songLoopOf(project, built.lengthBeats)?.start ?? 0) : 0;
     for (const bus of used) {
-      const fx = fxFor(bus);
-      if (!fx) continue;
-      const loopStart = this.mode === 'song' ? (songLoopOf(project, built.lengthBeats)?.start ?? 0) : 0;
-      at((time) => fx.reset(time), 0);
-      if (loopStart > 0) at((time) => fx.reset(time), loopStart);
+      const layers = fxFor(bus);
+      at((time) => layers.forEach((fx) => fx.reset(time)), 0);
+      if (loopStart > 0) at((time) => layers.forEach((fx) => fx.reset(time)), loopStart);
     }
-    for (const { bus, region } of built.regions) {
-      const fx = fxFor(bus);
+    for (const { bus, layer, region } of built.regions) {
+      const fx = fxFor(bus)[layer];
       if (fx) at((time) => fx.apply(region, time, spb), region.start);
     }
   }
 
-  /** The region chain of a row, put between its effects and its volume on first use. */
-  private regionFor(key: string, all: Map<string, BusInfo>): RegionFx | undefined {
-    let fx = this.regionFx.get(key);
-    if (fx) return fx;
+  /** The region layers of a row (in series between its effects and its volume); more are added when needed. */
+  private regionFor(key: string, all: Map<string, BusInfo>): RegionFx[] {
+    const want = all.get(key)?.regions ?? 0;
+    const have = this.regionFx.get(key) ?? [];
+    if (have.length >= want) return have;
     const chain = this.bus(key, all);
     const gain = this.busGains.get(key);
-    if (!gain) return undefined;
-    fx = new RegionFx();
-    chain.output.disconnect(gain);
-    chain.output.connect(fx.input);
-    fx.output.connect(gain);
-    fx.reset(Tone.now());
-    this.regionFx.set(key, fx);
-    return fx;
+    if (!gain) return have;
+    const layers = [...have];
+    while (layers.length < want) {
+      const fx = new RegionFx();
+      fx.reset(Tone.now());
+      layers.push(fx);
+    }
+    // Rewire: chain -> layer 0 -> layer 1 -> ... -> row volume.
+    chain.output.disconnect();
+    have.forEach((fx) => fx.output.disconnect());
+    let from: Tone.ToneAudioNode = chain.output;
+    for (const fx of layers) {
+      from.connect(fx.input);
+      from = fx.output;
+    }
+    from.connect(gain);
+    this.regionFx.set(key, layers);
+    return layers;
   }
 
   /** Moves the song position (ruler click or playhead drag). When stopped, Play starts there. */
@@ -447,7 +472,7 @@ class Engine {
     else {
       this.groups.forEach((g) => g.inst.releaseAll());
       tr.ticks = Math.round(b * tr.PPQ);
-      this.regionFx.forEach((fx) => fx.reset(Tone.now()));
+      this.regionFx.forEach((layers) => layers.forEach((fx) => fx.reset(Tone.now())));
     }
     this.emit();
   }
@@ -514,9 +539,20 @@ class Engine {
       inst.dispose();
       inst = undefined;
     }
+    const draft = this.getProject().draft;
+    const own = presetId === draft.presetId;
     if (!inst) {
-      inst = createInstrument(presetId, this.previewChain.input, this.getProject().draft.soundParams, this.getProject().draft.effects.palette);
+      inst = createInstrument(presetId, this.previewChain.input, own ? draft.soundParams : undefined, own ? draft.effects.palette : undefined);
       this.previewInsts.set(presetId, inst);
+      // Every sound tried stays alive and keeps using the processor; too many make all sound crackly.
+      // Keep the Studio's sound and the newest one, free the others once their notes have rung out.
+      for (const [id, old] of this.previewInsts) {
+        if (this.previewInsts.size <= 2) break;
+        if (id === presetId || id === draft.presetId) continue;
+        this.previewInsts.delete(id);
+        old.releaseAll();
+        setTimeout(() => old.dispose(), 2500);
+      }
     }
     return inst;
   }
@@ -587,16 +623,19 @@ export async function renderSong(project: Project, tailSeconds = 3): Promise<Aud
       groups.set(key, { chain, inst: createInstrument(info.presetId, chain.input, info.params, info.effects.palette) });
     }
     // Effect regions: their chain sits between the row's effects and its volume.
-    const regionFx = new Map<string, RegionFx>();
+    const regionFx = new Map<string, RegionFx[]>();
     for (const [key, info] of built.buses) {
       if (!info.regions) continue;
-      const fx = new RegionFx();
+      const layers = Array.from({ length: info.regions }, () => new RegionFx());
       const bus = buses.get(key)!;
-      const gain = busGainsOffline.get(key)!;
-      bus.output.disconnect(gain);
-      bus.output.connect(fx.input);
-      fx.output.connect(gain);
-      regionFx.set(key, fx);
+      bus.output.disconnect(busGainsOffline.get(key)!);
+      let from: Tone.ToneAudioNode = bus.output;
+      for (const fx of layers) {
+        from.connect(fx.input);
+        from = fx.output;
+      }
+      from.connect(busGainsOffline.get(key)!);
+      regionFx.set(key, layers);
     }
     await Promise.all(ready);
     for (const ev of built.notes) {
@@ -606,9 +645,9 @@ export async function renderSong(project: Project, tailSeconds = 3): Promise<Aud
       }, `${Math.round(ev.beat * transport.PPQ)}i`);
     }
     const spb = 60 / project.tempo;
-    for (const fx of regionFx.values()) transport.schedule((time) => fx.reset(time), 0);
-    for (const { bus, region } of built.regions) {
-      const fx = regionFx.get(bus);
+    for (const layers of regionFx.values()) transport.schedule((time) => layers.forEach((fx) => fx.reset(time)), 0);
+    for (const { bus, layer, region } of built.regions) {
+      const fx = regionFx.get(bus)?.[layer];
       if (fx) transport.schedule((time) => fx.apply(region, time, spb), `${Math.round(region.start * transport.PPQ)}i`);
     }
     transport.start(0);

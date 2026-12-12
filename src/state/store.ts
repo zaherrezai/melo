@@ -96,9 +96,63 @@ class Store {
     return () => this.listeners.delete(fn);
   }
 
+  // ---- undo / redo: snapshots of the whole project (JSON), taken after each change ----
+  private committed = JSON.stringify(this.state.project);
+  private undoStack: string[] = [];
+  private redoStack: string[] = [];
+  private soundTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly HISTORY = 80;
+
+  /** Records the change since the last snapshot (if any) as one undo step. */
+  private commit(): void {
+    const now = JSON.stringify(this.state.project);
+    if (now === this.committed) return;
+    this.undoStack.push(this.committed);
+    if (this.undoStack.length > Store.HISTORY) this.undoStack.shift();
+    this.redoStack = [];
+    this.committed = now;
+  }
+
+  get canUndo(): boolean {
+    return this.undoStack.length > 0 || JSON.stringify(this.state.project) !== this.committed;
+  }
+
+  get canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  undo(): void {
+    this.commit(); // a slider moved a moment ago counts as its own step
+    const prev = this.undoStack.pop();
+    if (prev === undefined) return;
+    this.redoStack.push(this.committed);
+    this.restore(prev);
+  }
+
+  redo(): void {
+    const next = this.redoStack.pop();
+    if (next === undefined) return;
+    this.undoStack.push(this.committed);
+    this.restore(next);
+  }
+
+  private restore(json: string): void {
+    this.committed = json;
+    this.state.project = JSON.parse(json);
+    this.state.ui.selection = null;
+    this.emit('project');
+    this.scheduleSave();
+  }
+
   /** Mutate the project in place, then notify and save. */
   update(fn: (p: Project) => void, kind: ChangeKind = 'project'): void {
     fn(this.state.project);
+    if (kind === 'project') this.commit();
+    else {
+      // Slider drags send many "sound" changes: one undo step once they stop.
+      if (this.soundTimer) clearTimeout(this.soundTimer);
+      this.soundTimer = setTimeout(() => this.commit(), 400);
+    }
     this.emit(kind);
     this.scheduleSave();
   }
@@ -111,6 +165,9 @@ class Store {
 
   replaceProject(p: Project): void {
     this.state.project = p;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.committed = JSON.stringify(p);
     this.state.ui.selection = null;
     this.emit('project');
     this.scheduleSave();
