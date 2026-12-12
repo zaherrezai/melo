@@ -29,6 +29,7 @@
   "studio.update": "Update clip",
   "studio.saveNew": "Save as new clip",
   "studio.newDraft": "Start a new melody",
+  "studio.openRecording": "Turn a recording into notes",
   "studio.editing": "Editing “{name}”",
   "studio.melody": "Melody",
   "studio.empty": "Hum a melody with the red button, or click on the grid to draw notes.",

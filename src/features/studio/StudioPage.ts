@@ -68,10 +68,31 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   async function finishRecording() {
     if (rec.kind !== 'recording') return;
     const r = rec.rec;
+    await detectFrom(() => r.stop());
+  }
+
+  /** A saved recording (e.g. a voice memo) can be used instead of the live microphone. */
+  const fileInput = h('input', { type: 'file', accept: 'audio/*', hidden: true });
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file || rec.kind !== 'idle') return;
+    void detectFrom(async () => {
+      const ctx = new AudioContext();
+      try {
+        return await ctx.decodeAudioData(await file.arrayBuffer());
+      } finally {
+        void ctx.close();
+      }
+    });
+  });
+
+  async function detectFrom(getAudio: () => Promise<AudioBuffer>) {
+    engine.stop();
     rec = { kind: 'detecting', pct: 0 };
     renderToolbar();
     try {
-      const audio = await r.stop();
+      const audio = await getAudio();
       // Loaded on demand: the note-finding model is large.
       const { detectNotes } = await import('../../detection/basicPitch');
       const result = await detectNotes(audio, store.project.tempo, (pct) => {
@@ -202,6 +223,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         low: true,
         items: [
           { id: 'new', icon: 'sparkle', label: t('studio.newDraft'), onClick: newDraft },
+          { id: 'openRecording', icon: 'upload', label: t('studio.openRecording'), onClick: () => fileInput.click(), disabled: busy },
           ...(editing ? [{ id: 'saveNew', icon: 'copy', label: t('studio.saveNew'), onClick: () => save(true) }] : []),
         ],
       },
@@ -281,6 +303,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     'div',
     { class: 'page page--studio' },
     toolbarHost,
+    fileInput,
     h(
       'div',
       { class: 'page__content' },

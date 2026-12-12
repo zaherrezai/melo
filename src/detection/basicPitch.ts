@@ -1,3 +1,4 @@
+import * as tf from '@tensorflow/tfjs';
 import { BasicPitch, addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '@spotify/basic-pitch';
 import type { Note } from '../models';
 import { BEATS_PER_BAR, uid } from '../models';
@@ -15,8 +16,35 @@ const VOICE_MAX_HZ = 1100;
 
 let model: BasicPitch | null = null;
 
+/**
+ * The model weights ship as base64 text (weights.b64.txt) instead of a .bin file,
+ * so the app can be hosted where only common file types are served.
+ */
+async function loadGraphModel(): Promise<tf.GraphModel> {
+  const base = `${import.meta.env.BASE_URL}model/`;
+  const [json, b64] = await Promise.all([
+    fetch(`${base}model.json`).then((r) => r.json()),
+    fetch(`${base}weights.b64.txt`).then((r) => r.text()),
+  ]);
+  const bin = atob(b64.trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return tf.loadGraphModel(
+    tf.io.fromMemory({
+      modelTopology: json.modelTopology,
+      weightSpecs: json.weightsManifest.flatMap((m: { weights: tf.io.WeightsManifestEntry[] }) => m.weights),
+      weightData: bytes.buffer,
+      format: json.format,
+      generatedBy: json.generatedBy,
+      convertedBy: json.convertedBy,
+      signature: json.signature,
+      userDefinedMetadata: json.userDefinedMetadata,
+    }),
+  );
+}
+
 function getModel(): BasicPitch {
-  if (!model) model = new BasicPitch(`${import.meta.env.BASE_URL}model/model.json`);
+  if (!model) model = new BasicPitch(loadGraphModel());
   return model;
 }
 
