@@ -1,0 +1,12 @@
+export * from './Note';
+export * from './Effects';
+export * from './Pattern';
+export * from './Clip';
+export * from './Track';
+export * from './Project';
+
+export function uid(prefix = 'id'): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
+}
+
+export const BEATS_PER_BAR = 4;

@@ -1,0 +1,97 @@
+/*
+ * Design tokens — the single source of every size, color, radius and font.
+ * Rule: no raw numbers in component CSS or TS; always reference a token.
+ */
+:root {
+  /* Spacing: only 4, 8, 12, 16, 24, 32 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --gap-in-group: var(--space-2);
+  --gap-between-groups: var(--space-4);
+  --panel-padding: var(--space-4);
+
+  /* Radius: never more than 12 */
+  --radius-control: 6px;   /* buttons, inputs */
+  --radius-card: 8px;      /* cards, clips */
+  --radius-panel: 12px;    /* large panels */
+
+  /* Borders */
+  --border-width: 1px;
+  --border-width-selected: 2px;
+
+  /* Typography: 4 sizes, 2 weights */
+  --font-latin: 'Inter', system-ui, sans-serif;
+  --font-persian: 'Vazirmatn', 'Inter', system-ui, sans-serif;
+  --fs-label: 12px;
+  --fs-body: 13px;
+  --fs-section: 16px;
+  --fs-title: 20px;
+  --fw-regular: 400;
+  --fw-bold: 600;
+
+  /* Component sizes */
+  --button-height: 32px;
+  --button-padding-x: 12px;
+  --icon-button-size: 32px;
+  --icon-size: 16px;
+  --primary-button-size: 40px;
+  --toolbar-height: 44px;
+  --transport-height: 48px;
+  --toolbar-group-height: 40px;
+  --toolbar-group-padding: 4px;
+  --toolbar-group-gap: 4px;
+  --toolbar-group-button: 30px;
+  --slider-track: 4px;
+  --slider-thumb: 14px;
+  --slider-min-width: 160px;
+  --slider-max-width: 240px;
+  --white-key-width: 24px;
+  --white-key-height: 96px;
+  --black-key-width: 14px;
+  --black-key-height: 60px;
+  --roll-row-height: 16px;
+  --roll-beat-width: 48px;
+  --roll-gutter-width: 40px;
+  --roll-height: 320px;
+  --arrange-row-height: 56px;
+  --arrange-bar-width: 56px;
+  --arrange-header-width: 120px;
+  --preset-card-width: 96px;
+  --app-min-width: 360px;
+  --toast-duration: 2400ms;
+  --transition-fast: 120ms;
+
+  /* Color: neutral dark background, one accent, one color per row kind */
+  --color-bg: #121316;
+  --color-surface: #1a1b20;
+  --color-surface-2: #22242a;
+  --color-surface-3: #2b2e35;
+  --color-border: #2f323a;
+  --color-border-strong: #3d414b;
+  --color-text: #e8e9ec;
+  --color-text-muted: #9a9ea8;
+  --color-text-faint: #6b6f79;
+  --color-accent: #5b8cff;
+  --color-accent-soft: rgba(91, 140, 255, 0.16);
+  --color-accent-text: #ffffff;
+  --color-record: #ff5a5f;
+  --color-track-melody: #b58cff;
+  --color-track-bass: #2fd3b5;
+  --color-track-3: #f5a524;
+  --color-track-4: #f472b6;
+  --color-key-white: #e9eaee;
+  --color-key-black: #1c1d22;
+  --color-roll-row-black: #17181c;
+  --color-roll-line: #24262c;
+  --color-roll-line-strong: #343741;
+  --color-playhead: var(--color-accent);
+  --shadow-popup: 0 6px 20px rgba(0, 0, 0, 0.35);
+
+  /* Breakpoints (for reference in TS; CSS media queries use the literal values) */
+  --bp-small: 600px;
+  --bp-large: 1024px;
+}

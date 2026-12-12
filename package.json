@@ -1,0 +1,27 @@
+{
+  "name": "melo",
+  "version": "1.0.0",
+  "description": "Melo — hum a melody, shape its sound, arrange clips. Web app (Vite + TypeScript + Tone.js).",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/vazirmatn": "^5.3.1",
+    "@spotify/basic-pitch": "^1.0.1",
+    "@tonejs/midi": "^2.0.28",
+    "tone": "^15.1.22"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "private": true,
+  "type": "module"
+}

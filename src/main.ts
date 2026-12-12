@@ -1,0 +1,78 @@
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/vazirmatn/400.css';
+import '@fontsource/vazirmatn/600.css';
+import './design/tokens.css';
+import './design/app.css';
+
+import { h } from './components/dom';
+import { TransportBar } from './components/TransportBar';
+import { closeMenu } from './components/Toolbar';
+import { detectLang, setLang } from './i18n';
+import { engine } from './audio/engine';
+import { store, type Tab } from './state/store';
+import { StudioPage } from './features/studio/StudioPage';
+import { ArrangePage } from './features/arrange/ArrangePage';
+import { SettingsPage } from './features/settings/SettingsPage';
+
+setLang(detectLang());
+engine.bind(() => store.project);
+void engine.preload();
+
+const root = document.getElementById('app')!;
+const transportHost = h('header', { class: 'app__top' });
+const pageHost = h('main', { class: 'app__main' });
+root.append(h('div', { class: 'app' }, transportHost, pageHost));
+
+let currentTab: Tab | null = null;
+let disposePage: (() => void) | null = null;
+
+function renderTransport() {
+  transportHost.replaceChildren(TransportBar(store.ui.tab));
+}
+
+function mountPage(force = false) {
+  const tab = store.ui.tab;
+  if (tab === currentTab && !force) return;
+  closeMenu();
+  disposePage?.();
+  currentTab = tab;
+  const page = tab === 'studio' ? StudioPage() : tab === 'arrange' ? ArrangePage() : SettingsPage(() => rerenderAll());
+  disposePage = page.dispose;
+  pageHost.replaceChildren(page.el);
+}
+
+function rerenderAll() {
+  renderTransport();
+  mountPage(true);
+}
+
+store.subscribe((_state, kind) => {
+  if (kind === 'sound') engine.syncGroupEffects();
+  else if (kind === 'project') engine.refresh();
+  renderTransport();
+  mountPage();
+});
+
+// Re-render the play button when playback starts or stops.
+let wasPlaying = false;
+engine.onPosition((_beat, playing) => {
+  if (playing !== wasPlaying) {
+    wasPlaying = playing;
+    renderTransport();
+  }
+});
+
+// Audio may only start after a user gesture.
+window.addEventListener('pointerdown', () => void engine.unlock(), { once: true, capture: true });
+
+// Space bar toggles playback (not while typing).
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || (e.target as HTMLElement).closest('input, select, textarea, button')) return;
+  e.preventDefault();
+  const mode = store.ui.tab === 'studio' ? 'pattern' : 'song';
+  if (engine.isPlaying) engine.pause();
+  else void engine.play(mode);
+});
+
+rerenderAll();

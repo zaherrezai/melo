@@ -1,0 +1,138 @@
+import type { Effects, Pattern, Project, Track, TrackKind } from '../models';
+import { PROJECT_VERSION, defaultEffects, uid } from '../models';
+
+/** App state: the saved project plus UI-only state. Components subscribe and re-render. */
+
+export type Tab = 'studio' | 'arrange' | 'settings';
+export type Selection = { type: 'clip'; id: string } | { type: 'track'; id: string } | null;
+
+export interface UiState {
+  tab: Tab;
+  selection: Selection;
+  tool: 'draw' | 'erase';
+  micId: string | null;
+}
+
+export interface State {
+  project: Project;
+  ui: UiState;
+}
+
+const STORAGE_KEY = 'melo.project.v1';
+const UI_KEY = 'melo.ui.v1';
+
+export function newPattern(name = ''): Pattern {
+  return { id: uid('p'), name, notes: [], bars: 2, presetId: 'piano', effects: defaultEffects() };
+}
+
+export function newTrack(kind: TrackKind, name: string): Track {
+  return { id: uid('t'), name, kind, muted: false, effects: defaultEffects() };
+}
+
+export function newProject(): Project {
+  return {
+    version: PROJECT_VERSION,
+    tempo: 100,
+    loop: true,
+    patterns: [],
+    tracks: [newTrack('melody', ''), newTrack('bass', '')],
+    clips: [],
+    draft: newPattern(),
+    draftSourceId: null,
+  };
+}
+
+/** Basic shape check for loaded files. */
+export function isProject(x: unknown): x is Project {
+  const p = x as Project;
+  return !!p && typeof p === 'object' && typeof p.tempo === 'number' && Array.isArray(p.patterns) && Array.isArray(p.tracks) && Array.isArray(p.clips) && !!p.draft;
+}
+
+function load(): Project {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (isProject(parsed)) return parsed;
+    }
+  } catch {
+    /* ignore broken storage */
+  }
+  return newProject();
+}
+
+function loadUi(): UiState {
+  const ui: UiState = { tab: 'studio', selection: null, tool: 'draw', micId: null };
+  try {
+    const saved = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
+    if (saved.tab === 'studio' || saved.tab === 'arrange' || saved.tab === 'settings') ui.tab = saved.tab;
+    if (typeof saved.micId === 'string') ui.micId = saved.micId;
+  } catch {
+    /* ignore */
+  }
+  return ui;
+}
+
+type Listener = (state: State, change: ChangeKind) => void;
+/** "sound" changes only effect values, so audio can update live without rebuilding. */
+export type ChangeKind = 'project' | 'sound' | 'ui';
+
+class Store {
+  state: State = { project: load(), ui: loadUi() };
+  private listeners = new Set<Listener>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  get project(): Project {
+    return this.state.project;
+  }
+
+  get ui(): UiState {
+    return this.state.ui;
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Mutate the project in place, then notify and save. */
+  update(fn: (p: Project) => void, kind: ChangeKind = 'project'): void {
+    fn(this.state.project);
+    this.emit(kind);
+    this.scheduleSave();
+  }
+
+  setUi(patch: Partial<UiState>): void {
+    Object.assign(this.state.ui, patch);
+    localStorage.setItem(UI_KEY, JSON.stringify({ tab: this.state.ui.tab, micId: this.state.ui.micId }));
+    this.emit('ui');
+  }
+
+  replaceProject(p: Project): void {
+    this.state.project = p;
+    this.state.ui.selection = null;
+    this.emit('project');
+    this.scheduleSave();
+  }
+
+  private emit(kind: ChangeKind): void {
+    this.listeners.forEach((fn) => fn(this.state, kind));
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state.project));
+      } catch (e) {
+        console.warn('Could not save project', e);
+      }
+    }, 300);
+  }
+}
+
+export const store = new Store();
+
+export function setEffect(target: Effects, key: keyof Effects, value: number): void {
+  target[key] = value;
+}

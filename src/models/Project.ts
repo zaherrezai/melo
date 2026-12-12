@@ -1,0 +1,16 @@
+import type { Pattern } from './Pattern';
+import type { Track } from './Track';
+import type { Clip } from './Clip';
+
+export const PROJECT_VERSION = 1;
+
+export interface Project {
+  version: number;
+  tempo: number; // overall speed
+  loop: boolean;
+  patterns: Pattern[];
+  tracks: Track[];
+  clips: Clip[];
+  draft: Pattern; // the pattern being edited in Studio
+  draftSourceId: string | null; // set when the draft edits an existing pattern
+}

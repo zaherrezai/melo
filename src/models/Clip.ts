@@ -1,0 +1,20 @@
+import type { Effects } from './Effects';
+
+export type SlideMode = 'off' | 'in' | 'out';
+
+export interface Slide {
+  mode: SlideMode;
+  length: number; // 0..1, short <-> long
+}
+
+/** A placed instance of a pattern on a track. Repeats share notes but keep their own slide and effects. */
+export interface Clip {
+  id: string;
+  trackId: string;
+  patternId: string; // the shared notes
+  start: number; // bar index
+  length: number; // bars
+  transpose: number; // semitones (higher / lower, in steps of one octave)
+  slide: Slide;
+  effects?: Effects; // undefined = same as row
+}

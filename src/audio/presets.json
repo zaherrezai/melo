@@ -1,0 +1,165 @@
+{
+  "instruments": [
+    {
+      "id": "piano",
+      "icon": "piano",
+      "kind": "sampler",
+      "glide": { "oscillator": "triangle" },
+      "volume": -4
+    },
+    {
+      "id": "softKeys",
+      "icon": "keys",
+      "kind": "fm",
+      "options": {
+        "harmonicity": 3,
+        "modulationIndex": 4,
+        "oscillator": { "type": "sine" },
+        "modulation": { "type": "sine" },
+        "envelope": { "attack": 0.005, "decay": 1.2, "sustain": 0.2, "release": 1 },
+        "modulationEnvelope": { "attack": 0.002, "decay": 0.4, "sustain": 0.1, "release": 0.5 }
+      },
+      "glide": { "oscillator": "sine" },
+      "volume": -10
+    },
+    {
+      "id": "pluck",
+      "icon": "pluck",
+      "kind": "pluck",
+      "options": { "attackNoise": 1.2, "dampening": 4200, "resonance": 0.92 },
+      "glide": { "oscillator": "triangle" },
+      "volume": -2
+    },
+    {
+      "id": "bass",
+      "icon": "bass",
+      "kind": "mono",
+      "options": {
+        "oscillator": { "type": "sawtooth" },
+        "filter": { "Q": 2, "type": "lowpass", "rolloff": -24 },
+        "envelope": { "attack": 0.01, "decay": 0.3, "sustain": 0.6, "release": 0.3 },
+        "filterEnvelope": { "attack": 0.01, "decay": 0.25, "sustain": 0.3, "release": 0.4, "baseFrequency": 120, "octaves": 3 }
+      },
+      "glide": { "oscillator": "sawtooth" },
+      "volume": -10
+    },
+    {
+      "id": "subBass",
+      "icon": "bass",
+      "kind": "synth",
+      "options": {
+        "oscillator": { "type": "sine" },
+        "envelope": { "attack": 0.01, "decay": 0.2, "sustain": 0.9, "release": 0.25 }
+      },
+      "glide": { "oscillator": "sine" },
+      "volume": -6
+    },
+    {
+      "id": "pad",
+      "icon": "pad",
+      "kind": "synth",
+      "options": {
+        "oscillator": { "type": "fatsawtooth", "count": 3, "spread": 30 },
+        "envelope": { "attack": 0.6, "decay": 0.4, "sustain": 0.8, "release": 1.6 }
+      },
+      "glide": { "oscillator": "sawtooth" },
+      "volume": -18
+    },
+    {
+      "id": "strings",
+      "icon": "strings",
+      "kind": "synth",
+      "options": {
+        "oscillator": { "type": "fatsawtooth", "count": 2, "spread": 18 },
+        "envelope": { "attack": 0.25, "decay": 0.3, "sustain": 0.85, "release": 0.8 }
+      },
+      "glide": { "oscillator": "sawtooth" },
+      "volume": -18
+    },
+    {
+      "id": "bell",
+      "icon": "bell",
+      "kind": "fm",
+      "options": {
+        "harmonicity": 3.01,
+        "modulationIndex": 14,
+        "oscillator": { "type": "sine" },
+        "modulation": { "type": "sine" },
+        "envelope": { "attack": 0.001, "decay": 1.4, "sustain": 0, "release": 1.4 },
+        "modulationEnvelope": { "attack": 0.001, "decay": 0.6, "sustain": 0, "release": 0.6 }
+      },
+      "glide": { "oscillator": "sine" },
+      "volume": -14
+    },
+    {
+      "id": "organ",
+      "icon": "organ",
+      "kind": "synth",
+      "options": {
+        "oscillator": { "type": "custom", "partials": [1, 0.6, 0.35, 0.25, 0, 0.12] },
+        "envelope": { "attack": 0.01, "decay": 0.1, "sustain": 0.9, "release": 0.15 }
+      },
+      "glide": { "oscillator": "square" },
+      "volume": -14
+    },
+    {
+      "id": "flute",
+      "icon": "flute",
+      "kind": "synth",
+      "options": {
+        "oscillator": { "type": "sine" },
+        "envelope": { "attack": 0.08, "decay": 0.2, "sustain": 0.8, "release": 0.3 }
+      },
+      "glide": { "oscillator": "sine" },
+      "volume": -8
+    },
+    {
+      "id": "lead",
+      "icon": "lead",
+      "kind": "synth",
+      "options": {
+        "oscillator": { "type": "fatsquare", "count": 2, "spread": 12 },
+        "envelope": { "attack": 0.01, "decay": 0.2, "sustain": 0.7, "release": 0.2 }
+      },
+      "glide": { "oscillator": "square" },
+      "volume": -18
+    },
+    {
+      "id": "musicBox",
+      "icon": "musicBox",
+      "kind": "synth",
+      "options": {
+        "oscillator": { "type": "triangle" },
+        "envelope": { "attack": 0.001, "decay": 0.6, "sustain": 0, "release": 0.6 }
+      },
+      "glide": { "oscillator": "triangle" },
+      "volume": -6
+    }
+  ],
+  "macros": {
+    "space": [
+      { "param": "reverb.wet", "from": 0, "to": 0.65 },
+      { "param": "reverb.decay", "from": 0.6, "to": 7 }
+    ],
+    "echo": [
+      { "param": "delay.wet", "from": 0, "to": 0.5 },
+      { "param": "delay.feedback", "from": 0.1, "to": 0.6 }
+    ],
+    "grit": [
+      { "param": "distortion.wet", "from": 0, "to": 0.9 },
+      { "param": "distortion.distortion", "from": 0, "to": 0.85 }
+    ],
+    "tone": [
+      { "param": "filter.frequency", "from": 400, "to": 18000, "curve": "exp" },
+      { "param": "filter.Q", "from": 1.2, "to": 0.5 }
+    ]
+  },
+  "slide": {
+    "minSeconds": 0.04,
+    "maxSeconds": 0.6,
+    "slideInFromSemitones": -5,
+    "slideOutFallbackSemitones": -5
+  },
+  "pitchStep": 12,
+  "previewNotes": [60, 64, 67]
+}

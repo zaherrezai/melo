@@ -1,0 +1,362 @@
+import * as Tone from 'tone';
+import presets from './presets.json';
+import { EffectChain } from './effects';
+import { createInstrument, loadPianoSamples, type Instrument } from './instruments';
+import type { Clip, Effects, Pattern, Project, Track } from '../models';
+import { BEATS_PER_BAR } from '../models';
+
+/**
+ * The only module that talks to Tone.js for playback. UI code calls these functions
+ * and never touches Tone directly.
+ */
+
+export type PlayMode = 'pattern' | 'song';
+
+interface Group {
+  inst: Instrument;
+  chain: EffectChain;
+}
+
+interface ScheduledNote {
+  beat: number;
+  groupKey: string;
+  play: (inst: Instrument, time: number) => void;
+}
+
+interface BuiltSchedule {
+  groups: Map<string, { presetId: string; effects: Effects }>;
+  notes: ScheduledNote[];
+  lengthBeats: number;
+}
+
+const SLIDE = presets.slide;
+
+// ---------- schedule building (pure: project -> list of note events) ----------
+
+function clipNotes(pattern: Pattern, clip: Pick<Clip, 'length'>) {
+  const limit = clip.length * BEATS_PER_BAR;
+  return pattern.notes.filter((n) => n.start < limit).slice().sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+}
+
+function buildSchedule(project: Project, mode: PlayMode): BuiltSchedule {
+  const secPerBeat = 60 / project.tempo;
+  const groups: BuiltSchedule['groups'] = new Map();
+  const notes: ScheduledNote[] = [];
+
+  if (mode === 'pattern') {
+    const p = project.draft;
+    const key = 'studio';
+    groups.set(key, { presetId: p.presetId, effects: p.effects });
+    for (const n of p.notes) {
+      const dur = n.duration * secPerBeat;
+      notes.push({ beat: n.start, groupKey: key, play: (inst, t) => inst.trigger(n.pitch, dur, t, n.velocity) });
+    }
+    return { groups, notes, lengthBeats: p.bars * BEATS_PER_BAR };
+  }
+
+  const patterns = new Map(project.patterns.map((p) => [p.id, p]));
+  let endBar = 0;
+  for (const track of project.tracks) {
+    const trackClips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
+    for (const clip of trackClips) {
+      endBar = Math.max(endBar, clip.start + clip.length);
+      if (track.muted) continue;
+      const pattern = patterns.get(clip.patternId);
+      if (!pattern) continue;
+      const effects = clip.effects ?? track.effects;
+      // Clips with their own effects get their own chain; others share the row chain.
+      const key = `${track.id}|${pattern.presetId}|${clip.effects ? clip.id : 'row'}`;
+      if (!groups.has(key)) groups.set(key, { presetId: pattern.presetId, effects });
+      scheduleClip(clip, pattern, track, trackClips, patterns, key, secPerBeat, notes);
+    }
+  }
+  return { groups, notes, lengthBeats: Math.max(1, endBar) * BEATS_PER_BAR };
+}
+
+function scheduleClip(
+  clip: Clip,
+  pattern: Pattern,
+  _track: Track,
+  trackClips: Clip[],
+  patterns: Map<string, Pattern>,
+  key: string,
+  secPerBeat: number,
+  out: ScheduledNote[],
+) {
+  const list = clipNotes(pattern, clip);
+  if (!list.length) return;
+  const base = clip.start * BEATS_PER_BAR;
+  const glideSec = SLIDE.minSeconds + (SLIDE.maxSeconds - SLIDE.minSeconds) * clip.slide.length;
+  const first = list[0];
+  const lastStart = Math.max(...list.map((n) => n.start));
+  const last = list.filter((n) => n.start === lastStart).sort((a, b) => b.pitch - a.pitch)[0];
+
+  for (const n of list) {
+    const pitch = n.pitch + clip.transpose;
+    const dur = n.duration * secPerBeat;
+    let play: ScheduledNote['play'] = (inst, t) => inst.trigger(pitch, dur, t, n.velocity);
+
+    if (clip.slide.mode === 'in' && n === first) {
+      const g = Math.min(glideSec, dur * 0.9);
+      play = (inst, t) => inst.glide(pitch + SLIDE.slideInFromSemitones, pitch, t, dur, 0.001, g, n.velocity);
+    } else if (clip.slide.mode === 'out' && n === last) {
+      const target = nextClipFirstPitch(clip, trackClips, patterns) ?? pitch + SLIDE.slideOutFallbackSemitones;
+      const g = Math.min(glideSec, dur * 0.9);
+      play = (inst, t) => inst.glide(pitch, target, t, dur, Math.max(0.001, dur - g), g, n.velocity);
+    }
+    out.push({ beat: base + n.start, groupKey: key, play });
+  }
+}
+
+function nextClipFirstPitch(clip: Clip, trackClips: Clip[], patterns: Map<string, Pattern>): number | null {
+  const next = trackClips.find((c) => c.start === clip.start + clip.length);
+  if (!next) return null;
+  const p = patterns.get(next.patternId);
+  if (!p) return null;
+  const notes = clipNotes(p, next);
+  return notes.length ? notes[0].pitch + next.transpose : null;
+}
+
+// ---------- live engine ----------
+
+type PositionListener = (beat: number, playing: boolean) => void;
+
+class Engine {
+  private master: Tone.Gain | null = null;
+  private groups = new Map<string, Group & { presetId: string }>();
+  private previewChain: EffectChain | null = null;
+  private previewInsts = new Map<string, Instrument>();
+  private getProject: () => Project = () => {
+    throw new Error('engine.bind() was not called');
+  };
+  private mode: PlayMode = 'pattern';
+  private lengthBeats = BEATS_PER_BAR;
+  private listeners = new Set<PositionListener>();
+  private raf = 0;
+  private started = false;
+
+  /** Connects the engine to the app state. */
+  bind(getProject: () => Project): void {
+    this.getProject = getProject;
+  }
+
+  /** Must be called from a user gesture before any sound. Safe to call many times. */
+  async unlock(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+    await Tone.start();
+    Tone.getContext().lookAhead = 0.05;
+    this.master = new Tone.Gain(0.9).toDestination();
+    // If samples were not ready for the first preview, rebuild previews once they are.
+    void loadPianoSamples().then((ok) => ok && this.resetPreview());
+  }
+
+  /** Starts loading sounds early (does not need a user gesture). */
+  preload(): Promise<boolean> {
+    return loadPianoSamples();
+  }
+
+  get isPlaying(): boolean {
+    return Tone.getTransport().state === 'started';
+  }
+
+  get playMode(): PlayMode {
+    return this.mode;
+  }
+
+  onPosition(fn: PositionListener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  async play(mode: PlayMode): Promise<void> {
+    await this.unlock();
+    await loadPianoSamples();
+    if (this.isPlaying && this.mode === mode) return;
+    if (this.mode !== mode) Tone.getTransport().stop();
+    this.mode = mode;
+    this.reschedule();
+    Tone.getTransport().start('+0.05');
+    this.tick();
+  }
+
+  pause(): void {
+    Tone.getTransport().pause();
+    this.groups.forEach((g) => g.inst.releaseAll());
+    this.emit();
+  }
+
+  stop(): void {
+    Tone.getTransport().stop();
+    this.groups.forEach((g) => g.inst.releaseAll());
+    this.emit();
+  }
+
+  backToStart(): void {
+    const tr = Tone.getTransport();
+    if (this.isPlaying) {
+      this.groups.forEach((g) => g.inst.releaseAll());
+      tr.ticks = 0;
+    } else {
+      tr.stop();
+    }
+    this.emit();
+  }
+
+  /** Re-reads the project (notes, clips, speed, loop) while playing. */
+  refresh(): void {
+    if (!this.started) return;
+    const tr = Tone.getTransport();
+    tr.bpm.value = this.getProject().tempo;
+    if (this.isPlaying || tr.state === 'paused') this.reschedule();
+    this.syncGroupEffects();
+  }
+
+  /** Updates effect sliders live without rebuilding the schedule. */
+  syncGroupEffects(): void {
+    const built = buildSchedule(this.getProject(), this.mode);
+    for (const [key, info] of built.groups) this.groups.get(key)?.chain.apply(info.effects);
+    this.previewChain?.apply(this.getProject().draft.effects);
+  }
+
+  private reschedule(): void {
+    const project = this.getProject();
+    const tr = Tone.getTransport();
+    tr.cancel(0);
+    tr.bpm.value = project.tempo;
+    const built = buildSchedule(project, this.mode);
+    this.lengthBeats = built.lengthBeats;
+
+    // Reuse groups whose key and sound are unchanged; dispose the rest after their tails ring out.
+    for (const [key, g] of this.groups) {
+      const want = built.groups.get(key);
+      if (!want || want.presetId !== g.presetId) {
+        this.groups.delete(key);
+        g.inst.releaseAll();
+        setTimeout(() => {
+          g.inst.dispose();
+          g.chain.dispose();
+        }, 3000);
+      }
+    }
+    for (const [key, info] of built.groups) {
+      const existing = this.groups.get(key);
+      if (existing) existing.chain.apply(info.effects);
+      else {
+        const chain = new EffectChain(info.effects, this.master!);
+        this.groups.set(key, { presetId: info.presetId, chain, inst: createInstrument(info.presetId, chain.input) });
+      }
+    }
+
+    const ppq = tr.PPQ;
+    for (const ev of built.notes) {
+      tr.schedule((time) => {
+        const g = this.groups.get(ev.groupKey);
+        if (g) ev.play(g.inst, time);
+      }, `${Math.round(ev.beat * ppq)}i`);
+    }
+
+    const endTicks = `${Math.round(this.lengthBeats * ppq)}i`;
+    tr.setLoopPoints(0, endTicks);
+    tr.loop = project.loop;
+    if (!project.loop) {
+      tr.schedule((time) => {
+        Tone.getDraw().schedule(() => this.stop(), time);
+      }, endTicks);
+    }
+  }
+
+  get positionBeats(): number {
+    const tr = Tone.getTransport();
+    return tr.ticks / tr.PPQ;
+  }
+
+  get songLengthBeats(): number {
+    return this.lengthBeats;
+  }
+
+  private emit(): void {
+    const beat = this.positionBeats;
+    const playing = this.isPlaying;
+    this.listeners.forEach((fn) => fn(beat, playing));
+  }
+
+  private tick = (): void => {
+    cancelAnimationFrame(this.raf);
+    this.emit();
+    if (this.isPlaying) this.raf = requestAnimationFrame(this.tick);
+  };
+
+  // ----- keyboard and preset preview (Studio) -----
+
+  private previewInstrument(presetId: string): Instrument {
+    if (!this.previewChain) this.previewChain = new EffectChain(this.getProject().draft.effects, this.master!);
+    let inst = this.previewInsts.get(presetId);
+    if (!inst) {
+      inst = createInstrument(presetId, this.previewChain.input);
+      this.previewInsts.set(presetId, inst);
+    }
+    return inst;
+  }
+
+  async noteOn(presetId: string, midi: number): Promise<void> {
+    await this.unlock();
+    this.previewInstrument(presetId).attack(midi, Tone.now(), 0.8);
+  }
+
+  noteOff(presetId: string, midi: number): void {
+    if (!this.started) return;
+    this.previewInstrument(presetId).release(midi, Tone.now());
+  }
+
+  async playNote(presetId: string, midi: number, beats = 0.5): Promise<void> {
+    await this.unlock();
+    const sec = (beats * 60) / this.getProject().tempo;
+    this.previewInstrument(presetId).trigger(midi, sec, Tone.now(), 0.8);
+  }
+
+  async previewPreset(presetId: string): Promise<void> {
+    await this.unlock();
+    await loadPianoSamples();
+    const inst = this.previewInstrument(presetId);
+    const now = Tone.now();
+    presets.previewNotes.forEach((m, i) => inst.trigger(m, 0.35, now + i * 0.12, 0.7));
+  }
+
+  /** Called when piano samples finish loading so new instances use them. */
+  resetPreview(): void {
+    this.previewInsts.forEach((i) => i.dispose());
+    this.previewInsts.clear();
+  }
+}
+
+export const engine = new Engine();
+
+// ---------- offline rendering (WAV) ----------
+
+export async function renderSong(project: Project, tailSeconds = 3): Promise<AudioBuffer> {
+  await loadPianoSamples();
+  const built = buildSchedule(project, 'song');
+  const duration = (built.lengthBeats * 60) / project.tempo + tailSeconds;
+  const buffer = await Tone.Offline(async ({ transport, destination }) => {
+    transport.bpm.value = project.tempo;
+    const groups = new Map<string, Group>();
+    const ready: Promise<void>[] = [];
+    for (const [key, info] of built.groups) {
+      const chain = new EffectChain(info.effects, destination);
+      ready.push(chain.ready());
+      groups.set(key, { chain, inst: createInstrument(info.presetId, chain.input) });
+    }
+    await Promise.all(ready);
+    for (const ev of built.notes) {
+      transport.schedule((time) => {
+        const g = groups.get(ev.groupKey);
+        if (g) ev.play(g.inst, time);
+      }, `${Math.round(ev.beat * transport.PPQ)}i`);
+    }
+    transport.start(0);
+  }, duration, 2);
+  const audio = buffer.get();
+  if (!audio) throw new Error('Rendering produced no audio');
+  return audio;
+}

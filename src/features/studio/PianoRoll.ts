@@ -1,0 +1,244 @@
+import { h, svg, token } from '../../components/dom';
+import type { Note, Pattern } from '../../models';
+import { BEATS_PER_BAR, uid } from '../../models';
+import { isBlack } from './PianoKeyboard';
+
+const GRID = 0.25; // beats (sixteenth)
+const EDGE_PX = 6; // grab zone for resizing a note
+
+export interface PianoRollProps {
+  low: number;
+  high: number;
+  getPattern: () => Pattern;
+  getTool: () => 'draw' | 'erase';
+  onPreview: (midi: number) => void; // plays a note while editing
+  onCommit: () => void; // notes changed (save + notify)
+}
+
+export interface PianoRollHandle {
+  el: HTMLElement;
+  render(): void;
+  setPlayhead(beat: number | null): void;
+  scrollToNotes(): void;
+}
+
+type Drag =
+  | { kind: 'move'; note: Note; grabBeat: number; grabPitch: number; origStart: number; origPitch: number; moved: boolean }
+  | { kind: 'resize'; note: Note; origDuration: number; startX: number }
+  | { kind: 'create'; note: Note; anchor: number }
+  | { kind: 'erase' };
+
+/** Notes as rectangles you can draw, move, stretch and erase. Always left-to-right. */
+export function PianoRoll(p: PianoRollProps): PianoRollHandle {
+  const rowH = token('--roll-row-height');
+  const beatW = token('--roll-beat-width');
+  const gutterW = token('--roll-gutter-width');
+  const rows = p.high - p.low + 1;
+  const height = rows * rowH;
+  let lastDuration = 1;
+
+  const gutter = svg('svg', { class: 'roll__gutter', width: gutterW, height });
+  const grid = svg('svg', { class: 'roll__grid', height });
+  const bgLayer = svg('g');
+  const noteLayer = svg('g');
+  const playhead = svg('line', { class: 'roll__playhead', y1: 0, y2: height, x1: 0, x2: 0, visibility: 'hidden' });
+  grid.append(bgLayer, noteLayer, playhead);
+
+  const scroller = h('div', { class: 'roll__scroll', dir: 'ltr' }, h('div', { class: 'roll__gutter-wrap' }, gutter), h('div', { class: 'roll__grid-wrap' }, grid));
+  const el = h('div', { class: 'roll' }, scroller);
+
+  const yOf = (pitch: number) => (p.high - pitch) * rowH;
+  const pitchAt = (y: number) => Math.max(p.low, Math.min(p.high, p.high - Math.floor(y / rowH)));
+  const beatAt = (x: number) => Math.max(0, x / beatW);
+  const snap = (b: number) => Math.floor(b / GRID) * GRID;
+
+  function drawGutter() {
+    gutter.replaceChildren();
+    for (let m = p.low; m <= p.high; m++) {
+      gutter.append(svg('rect', { x: 0, y: yOf(m), width: gutterW, height: rowH, class: isBlack(m) ? 'roll__gkey roll__gkey--black' : 'roll__gkey' }));
+      if (m % 12 === 0) {
+        const tx = svg('text', { x: gutterW - 6, y: yOf(m) + rowH - 4, 'text-anchor': 'end', class: 'roll__glabel' });
+        tx.textContent = `C${Math.floor(m / 12) - 1}`;
+        gutter.append(tx);
+      }
+    }
+  }
+
+  function drawBackground(width: number, totalBeats: number) {
+    bgLayer.replaceChildren();
+    for (let m = p.low; m <= p.high; m++) {
+      if (isBlack(m)) bgLayer.append(svg('rect', { x: 0, y: yOf(m), width, height: rowH, class: 'roll__row--black' }));
+      if (m % 12 === 0) bgLayer.append(svg('line', { x1: 0, x2: width, y1: yOf(m) + rowH, y2: yOf(m) + rowH, class: 'roll__line' }));
+    }
+    for (let b = 0; b <= totalBeats; b += GRID) {
+      const cls = b % BEATS_PER_BAR === 0 ? 'roll__line--bar' : b % 1 === 0 ? 'roll__line--beat' : 'roll__line--sub';
+      bgLayer.append(svg('line', { x1: b * beatW, x2: b * beatW, y1: 0, y2: height, class: cls }));
+    }
+  }
+
+  function drawNotes() {
+    noteLayer.replaceChildren();
+    for (const n of p.getPattern().notes) {
+      const r = svg('rect', {
+        x: n.start * beatW + 1,
+        y: yOf(n.pitch) + 1,
+        width: Math.max(4, n.duration * beatW - 2),
+        height: rowH - 2,
+        rx: 3,
+        class: 'roll__note',
+        'data-id': n.id,
+      });
+      noteLayer.append(r);
+    }
+  }
+
+  function render() {
+    const pat = p.getPattern();
+    const totalBeats = pat.bars * BEATS_PER_BAR;
+    const width = totalBeats * beatW;
+    grid.setAttribute('width', String(width));
+    drawBackground(width, totalBeats);
+    drawNotes();
+  }
+
+  // ---- editing ----
+  let drag: Drag | null = null;
+
+  const local = (e: PointerEvent) => {
+    const r = grid.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const noteFromEvent = (e: PointerEvent): Note | undefined => {
+    const id = (e.target as Element).getAttribute?.('data-id');
+    return id ? p.getPattern().notes.find((n) => n.id === id) : undefined;
+  };
+  const removeNote = (note: Note) => {
+    const pat = p.getPattern();
+    pat.notes = pat.notes.filter((n) => n !== note);
+  };
+
+  grid.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  grid.addEventListener('pointerdown', (e) => {
+    if (e.button === 2) {
+      const note = noteFromEvent(e);
+      if (note) {
+        removeNote(note);
+        drawNotes();
+        p.onCommit();
+      }
+      return;
+    }
+    grid.setPointerCapture(e.pointerId);
+    const { x, y } = local(e);
+    const note = noteFromEvent(e);
+    const pat = p.getPattern();
+
+    if (p.getTool() === 'erase') {
+      if (note) {
+        removeNote(note);
+        drawNotes();
+      }
+      drag = { kind: 'erase' };
+      return;
+    }
+
+    if (note) {
+      const rightEdge = (note.start + note.duration) * beatW;
+      if (rightEdge - x <= EDGE_PX) drag = { kind: 'resize', note, origDuration: note.duration, startX: x };
+      else drag = { kind: 'move', note, grabBeat: beatAt(x), grabPitch: pitchAt(y), origStart: note.start, origPitch: note.pitch, moved: false };
+      p.onPreview(note.pitch);
+      return;
+    }
+
+    const start = snap(beatAt(x));
+    if (start >= pat.bars * BEATS_PER_BAR) return;
+    const created: Note = { id: uid('n'), pitch: pitchAt(y), start, duration: Math.min(lastDuration, pat.bars * BEATS_PER_BAR - start), velocity: 0.8 };
+    pat.notes.push(created);
+    drag = { kind: 'create', note: created, anchor: start };
+    p.onPreview(created.pitch);
+    drawNotes();
+  });
+
+  grid.addEventListener('pointermove', (e) => {
+    const { x, y } = local(e);
+    if (!drag) {
+      const note = noteFromEvent(e);
+      grid.style.cursor = p.getTool() === 'erase' ? 'not-allowed' : note && (note.start + note.duration) * beatW - x <= EDGE_PX ? 'ew-resize' : note ? 'grab' : 'crosshair';
+      return;
+    }
+    const total = p.getPattern().bars * BEATS_PER_BAR;
+    if (drag.kind === 'erase') {
+      const hit = document.elementFromPoint(e.clientX, e.clientY)?.getAttribute('data-id');
+      const note = hit ? p.getPattern().notes.find((n) => n.id === hit) : undefined;
+      if (note) {
+        removeNote(note);
+        drawNotes();
+      }
+    } else if (drag.kind === 'move') {
+      const dBeat = Math.round((beatAt(x) - drag.grabBeat) / GRID) * GRID;
+      const dPitch = pitchAt(y) - drag.grabPitch;
+      const n = drag.note;
+      const newStart = Math.max(0, Math.min(total - GRID, drag.origStart + dBeat));
+      const newPitch = Math.max(p.low, Math.min(p.high, drag.origPitch + dPitch));
+      if (newPitch !== n.pitch) p.onPreview(newPitch);
+      if (newStart !== n.start || newPitch !== n.pitch) drag.moved = true;
+      n.start = newStart;
+      n.pitch = newPitch;
+      n.duration = Math.min(n.duration, total - n.start);
+      drawNotes();
+    } else if (drag.kind === 'resize') {
+      const n = drag.note;
+      const d = Math.round((drag.origDuration + (x - drag.startX) / beatW) / GRID) * GRID;
+      n.duration = Math.max(GRID, Math.min(total - n.start, d));
+      drawNotes();
+    } else if (drag.kind === 'create') {
+      const end = Math.ceil(beatAt(x) / GRID) * GRID;
+      const n = drag.note;
+      n.duration = Math.max(GRID, Math.min(total - n.start, end - drag.anchor));
+      drawNotes();
+    }
+  });
+
+  const finish = () => {
+    if (!drag) return;
+    if (drag.kind === 'resize' || drag.kind === 'create') lastDuration = drag.note.duration;
+    drag = null;
+    p.onCommit();
+  };
+  grid.addEventListener('pointerup', finish);
+  grid.addEventListener('pointercancel', finish);
+
+  // Double-click a note to delete it.
+  grid.addEventListener('dblclick', (e) => {
+    const id = (e.target as Element).getAttribute?.('data-id');
+    const note = id ? p.getPattern().notes.find((n) => n.id === id) : undefined;
+    if (note) {
+      removeNote(note);
+      drawNotes();
+      p.onCommit();
+    }
+  });
+
+  drawGutter();
+  render();
+
+  return {
+    el,
+    render,
+    setPlayhead(beat) {
+      if (beat === null) {
+        playhead.setAttribute('visibility', 'hidden');
+        return;
+      }
+      playhead.setAttribute('visibility', 'visible');
+      playhead.setAttribute('x1', String(beat * beatW));
+      playhead.setAttribute('x2', String(beat * beatW));
+    },
+    scrollToNotes() {
+      const notes = p.getPattern().notes;
+      const center = notes.length ? notes.reduce((s, n) => s + n.pitch, 0) / notes.length : 66;
+      scroller.scrollTop = Math.max(0, yOf(Math.round(center)) - scroller.clientHeight / 2);
+    },
+  };
+}
