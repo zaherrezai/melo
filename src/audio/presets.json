@@ -550,7 +550,11 @@
         "oscillator": "sine"
       },
       "volume": 0,
-      "options": {}
+      "options": {
+        "sounds": {
+          "clap": "clap"
+        }
+      }
     },
     {
       "id": "drums808",
@@ -562,22 +566,28 @@
       },
       "volume": 0,
       "options": {
-        "kickFreq": 42,
-        "kickDecay": 1.1,
-        "kickPitchDecay": 0.08,
-        "kickOctaves": 5,
-        "snareTone": 230,
-        "snareDecay": 0.14,
-        "snareHighpass": 1800,
-        "clapDecay": 0.25,
-        "hatFreq": 420,
-        "hatDecay": 0.035,
-        "openHatDecay": 0.5,
-        "tomLow": 80,
-        "tomHigh": 120,
-        "tomDecay": 0.6,
-        "rimFreq": 800,
-        "hatVolume": -20
+        "sounds": {
+          "kick": "boom808",
+          "snare": "tight",
+          "clap": "big",
+          "cowbell": "electronic",
+          "clave": "clave",
+          "rim": "click",
+          "highTom": "electronic",
+          "midTom": "electronic",
+          "lowTom": "electronic"
+        },
+        "tune": {
+          "snare": 2,
+          "closedHat": 2,
+          "openHat": 2
+        },
+        "decay": {
+          "closedHat": 0.6
+        },
+        "level": {
+          "clap": -2
+        }
       }
     },
     {
@@ -593,19 +603,517 @@
         "brightness": 3500
       },
       "options": {
-        "kickFreq": 55,
-        "kickDecay": 0.3,
-        "kickOctaves": 4,
-        "snareNoise": "pink",
-        "snareDecay": 0.16,
-        "snareHighpass": 700,
-        "hatFreq": 260,
-        "hatDecay": 0.04,
-        "openHatDecay": 0.25,
-        "hatVolume": -26,
-        "tomDecay": 0.25,
-        "snareLevel": 5
+        "sounds": {
+          "clap": "snap"
+        },
+        "tune": {
+          "kick": -2,
+          "snare": -3,
+          "closedHat": -3,
+          "openHat": -3,
+          "crash": -4,
+          "ride": -3,
+          "highTom": -3,
+          "midTom": -3,
+          "lowTom": -3,
+          "rim": -2
+        },
+        "decay": {
+          "crash": 0.5,
+          "openHat": 0.6,
+          "snare": 0.7
+        },
+        "level": {
+          "closedHat": -3
+        }
       }
+    },
+    {
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "id": "drumsHouse",
+      "options": {
+        "sounds": {
+          "kick": "punchy",
+          "snare": "tight",
+          "clap": "clap",
+          "rim": "click",
+          "highTom": "electronic",
+          "midTom": "electronic",
+          "lowTom": "electronic"
+        },
+        "tune": {
+          "closedHat": 2,
+          "openHat": 1
+        },
+        "decay": {
+          "openHat": 0.7
+        },
+        "level": {
+          "kick": 2
+        }
+      }
+    },
+    {
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "id": "drumsTrap",
+      "options": {
+        "sounds": {
+          "kick": "deep",
+          "snare": "trap",
+          "clap": "snap",
+          "rim": "click",
+          "highTom": "electronic",
+          "midTom": "electronic",
+          "lowTom": "electronic"
+        },
+        "tune": {
+          "closedHat": 4,
+          "snare": 3
+        },
+        "decay": {
+          "closedHat": 0.5,
+          "kick": 1.2
+        },
+        "level": {
+          "closedHat": -3
+        }
+      }
+    },
+    {
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "id": "drumsBrush",
+      "options": {
+        "sounds": {
+          "snare": "brush",
+          "clap": "snap",
+          "closedHat": "realPedal"
+        },
+        "level": {
+          "kick": -4,
+          "ride": 3
+        },
+        "decay": {
+          "kick": 0.8
+        }
+      }
+    },
+    {
+      "id": "fxRiser",
+      "icon": "loop",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "riser"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxDownlifter",
+      "icon": "down",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "downlifter"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxImpact",
+      "icon": "drums",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "impact"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxWhoosh",
+      "icon": "slide",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "whoosh"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxReverseCymbal",
+      "icon": "sparkle",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "reverseCymbal"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxLaserUp",
+      "icon": "up",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "laserUp"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxDrone",
+      "icon": "pad",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "drone"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxWind",
+      "icon": "flute",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "wind"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxVinyl",
+      "icon": "musicBox",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "vinyl"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "fxOcean",
+      "icon": "pad",
+      "category": "fx",
+      "kind": "fx",
+      "options": {
+        "type": "ocean"
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0
+    },
+    {
+      "id": "bigSynth",
+      "icon": "lead",
+      "kind": "synth",
+      "category": "synth",
+      "options": {
+        "oscillator": {
+          "type": "fatsawtooth",
+          "count": 5,
+          "spread": 40
+        },
+        "envelope": {
+          "attack": 0.01,
+          "decay": 0.3,
+          "sustain": 0.7,
+          "release": 0.6
+        }
+      },
+      "glide": {
+        "oscillator": "sawtooth"
+      },
+      "volume": -12
+    },
+    {
+      "id": "acidBass",
+      "icon": "bass",
+      "kind": "mono",
+      "category": "bass",
+      "options": {
+        "oscillator": {
+          "type": "sawtooth"
+        },
+        "filter": {
+          "Q": 12,
+          "type": "lowpass",
+          "rolloff": -24
+        },
+        "envelope": {
+          "attack": 0.005,
+          "decay": 0.2,
+          "sustain": 0.4,
+          "release": 0.1
+        },
+        "filterEnvelope": {
+          "attack": 0.005,
+          "decay": 0.18,
+          "sustain": 0.1,
+          "release": 0.2,
+          "baseFrequency": 180,
+          "octaves": 3.5
+        }
+      },
+      "glide": {
+        "oscillator": "sawtooth"
+      },
+      "volume": -10
+    },
+    {
+      "id": "kalimba",
+      "icon": "musicBox",
+      "kind": "fm",
+      "category": "other",
+      "options": {
+        "harmonicity": 7,
+        "modulationIndex": 2,
+        "oscillator": {
+          "type": "sine"
+        },
+        "modulation": {
+          "type": "sine"
+        },
+        "envelope": {
+          "attack": 0.001,
+          "decay": 0.9,
+          "sustain": 0,
+          "release": 0.8
+        },
+        "modulationEnvelope": {
+          "attack": 0.001,
+          "decay": 0.08,
+          "sustain": 0,
+          "release": 0.1
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": -6
+    },
+    {
+      "id": "choir",
+      "icon": "pad",
+      "kind": "synth",
+      "category": "strings",
+      "options": {
+        "oscillator": {
+          "type": "fatsine",
+          "count": 4,
+          "spread": 25
+        },
+        "envelope": {
+          "attack": 0.5,
+          "decay": 0.3,
+          "sustain": 0.9,
+          "release": 1.4
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": -8
+    },
+    {
+      "id": "harmonium",
+      "icon": "organ",
+      "kind": "synth",
+      "category": "winds",
+      "options": {
+        "oscillator": {
+          "type": "fatsquare",
+          "count": 2,
+          "spread": 10
+        },
+        "envelope": {
+          "attack": 0.12,
+          "decay": 0.2,
+          "sustain": 0.9,
+          "release": 0.3
+        }
+      },
+      "glide": {
+        "oscillator": "square"
+      },
+      "volume": -14
+    },
+    {
+      "id": "hammered",
+      "icon": "strings",
+      "kind": "fm",
+      "category": "strings",
+      "options": {
+        "harmonicity": 3.01,
+        "modulationIndex": 10,
+        "oscillator": {
+          "type": "triangle"
+        },
+        "modulation": {
+          "type": "sine"
+        },
+        "envelope": {
+          "attack": 0.001,
+          "decay": 1.3,
+          "sustain": 0.05,
+          "release": 1.2
+        },
+        "modulationEnvelope": {
+          "attack": 0.001,
+          "decay": 0.25,
+          "sustain": 0,
+          "release": 0.2
+        }
+      },
+      "glide": {
+        "oscillator": "triangle"
+      },
+      "volume": -8
+    },
+    {
+      "id": "harp",
+      "icon": "guitar",
+      "kind": "pluck",
+      "category": "guitar",
+      "options": {
+        "attackNoise": 1,
+        "dampening": 3500,
+        "resonance": 0.96,
+        "release": 1.5
+      },
+      "glide": {
+        "oscillator": "triangle"
+      },
+      "volume": -2
+    },
+    {
+      "id": "marimba",
+      "icon": "musicBox",
+      "kind": "fm",
+      "category": "other",
+      "options": {
+        "harmonicity": 4,
+        "modulationIndex": 1.2,
+        "oscillator": {
+          "type": "sine"
+        },
+        "modulation": {
+          "type": "triangle"
+        },
+        "envelope": {
+          "attack": 0.001,
+          "decay": 0.45,
+          "sustain": 0,
+          "release": 0.3
+        },
+        "modulationEnvelope": {
+          "attack": 0.001,
+          "decay": 0.05,
+          "sustain": 0,
+          "release": 0.05
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": -4
+    },
+    {
+      "id": "glassPad",
+      "icon": "pad",
+      "kind": "fm",
+      "category": "synth",
+      "options": {
+        "harmonicity": 2,
+        "modulationIndex": 3,
+        "oscillator": {
+          "type": "sine"
+        },
+        "modulation": {
+          "type": "triangle"
+        },
+        "envelope": {
+          "attack": 0.8,
+          "decay": 0.5,
+          "sustain": 0.8,
+          "release": 2
+        },
+        "modulationEnvelope": {
+          "attack": 1,
+          "decay": 0.5,
+          "sustain": 0.6,
+          "release": 2
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": -10
+    },
+    {
+      "id": "reeseBass",
+      "icon": "bass",
+      "kind": "synth",
+      "category": "bass",
+      "options": {
+        "oscillator": {
+          "type": "fatsawtooth",
+          "count": 2,
+          "spread": 35
+        },
+        "envelope": {
+          "attack": 0.01,
+          "decay": 0.2,
+          "sustain": 0.9,
+          "release": 0.2
+        }
+      },
+      "glide": {
+        "oscillator": "sawtooth"
+      },
+      "volume": -12
     }
   ],
   "macros": {

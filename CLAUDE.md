@@ -14,7 +14,7 @@ src/
   components/  Button, IconButton, Toolbar (+ToolbarGroup, menu), TransportBar, PitchGroup,
                Panel, MacroSlider, PresetCard, Toast, icons, dom helpers
   audio/       engine.ts (only module that plays sound), instruments.ts (sound registry, sample sets,
-               Instrument), drums.ts (synthesized drum kits, lanes), beats.ts (ready-made beats),
+               Instrument), drums.ts (drum kits: recorded + synthesized sounds, lanes), fx.ts (effect/background sounds), beats.ts (ready-made beats),
                soundPresets.ts (styles), packs.ts (sound packs, IndexedDB), effects.ts,
                export.ts (WAV + MIDI), presets.json (built-in sounds + slider mappings)
     plugins/   types.ts (MeloPlugin), registry.ts, builtin.ts, chain.ts (PluginChain),
@@ -132,7 +132,7 @@ Repeats (×2, ×4) are separate clips with the same `patternId`: notes are share
 
 - `Track.muted` and `Track.solo`; `trackPlays(track, anySolo)` in `audio/engine.ts` is the one rule (a muted row never
   plays; when any row is solo only solo rows play). Used by playback, WAV export, the row header (speaker = mute,
-  headphones = only this row) and Settings → "Rows to play".
+  headphones = only this row). (Settings no longer has a "Rows to play" list: users found it confusing.)
 
 ## Microphone
 
@@ -143,8 +143,12 @@ Repeats (×2, ×4) are separate clips with the same `patternId`: notes are share
 
 ## Drums and beats
 
-- A drum kit is a sound with `category: "drums"` (built-in kits: `kind: "drums"`, made by synthesis in
-  `audio/drums.ts`, settings in `presets.json` → `options`). A pack can add a recorded kit as a `sampler`
+- A drum kit is a sound with `category: "drums"` (built-in kits: `kind: "drums"`, `audio/drums.ts`,
+  settings in `presets.json` → `options` {sounds, tune, decay, level} per lane). Each lane has variants in
+  `DRUM_VARIANTS`; the first one, `real`, is a recording (Virtuosity Drums, CC0, `public/samples/drums/*.mp3`,
+  made by `scripts/build-drums.py`, loaded by `loadDrumSamples()` from `loadSounds`). Recorded hits are one-shot
+  buffer sources made in the lane output's own audio context (offline-safe). Synth variants (808 kick, clap,
+  trap snare…) stay for electronic kits. Users found the old all-synth kits "chiptune": keep real recordings first. A pack can add a recorded kit as a `sampler`
   with `category: "drums"` and one recording per drum note.
 - Drum hits are normal notes whose `pitch` is a General MIDI drum (36 kick, 38 snare, 39 clap, 42 hi-hat,
   46 open hat, 37 rim, 45 / 50 toms) and `duration` is one step (¼ beat). `DRUM_LANES` is the single list of
@@ -214,5 +218,16 @@ VST/AU plugins cannot run in a browser at all.
 - **SoundShaper** (`components/SoundShaper.ts`): one panel body = palette pads (left) + effect sliders, Advanced and extra effects (right). Used for the Studio clip ("How it sounds", right under the notes), an Arrange row and an Arrange clip with its own effects. Ready palettes / Save as preset are no longer shown (the user found them useless; `audio/palette.ts` still has them). `effectSliders` moved to `components/EffectSliders.ts`.
 - **Note finder tuning** (`detection/settings.ts`, `features/studio/DetectTuner.ts`): after every detection a notice shows the count, the kind of sound, hum engine (quick tracker / detailed Basic Pitch), and sliders: start offset, onset threshold, frame threshold, minimum note length (ms), minimum amplitude. "Find again" reuses the cached Basic Pitch output (`modelOutput` cache), so only post-processing runs again. Hum mode: when the tracker finds fewer than 0.25 notes/second, Basic Pitch runs too and the result with more notes wins.
 - **Piano roll**: one extra dashed bar after the clip; drawing there makes the clip longer (`growToNotes`). Grip under the roll drags its height (saved `melo.rollHeight`, double-click = show all keys); key range lists (lowest C0–C4, highest C5–C8, saved `melo.rollRange`). `MAX_BARS` = 128.
-- **Arrange**: `project.songBars` (number box, default 32, max 400; grows to fit clips). `MAX_ROWS` = 12 (models). "+ Add row" button under the rows. `track.volume` (dB, a Gain after the row's effects) and `clip.volume` (dB, scales note velocity). The playhead is absolutely positioned: as a grid item it took a cell and broke the rows while playing.
+- **Arrange**: `project.songBars` (number box, default 32, max 400; grows to fit clips). `MAX_ROWS` = Infinity (models; the user asked for unlimited rows). "+ Add row" button under the rows. `track.volume` (dB, a Gain after the row's effects) and `clip.volume` (dB, scales note velocity). The playhead is absolutely positioned: as a grid item it took a cell and broke the rows while playing.
 - **Clip manager** ("Manage clips" in Your clips): rename, open in Studio, copy, delete with an inline confirm that says how often the clip is used in the song (confirm() is blocked in the artifact).
+
+## Round 8
+
+- Studio toolbar starts with a **Melody / Drums** switch (`setMode`): goes back to the last melody sound or last kit
+  (localStorage `melo.last.melody` / `melo.last.drums`). Switching with notes keeps them as a clip first (`pickSound`).
+  The record button is always shown; in drums mode it switches to melody, then records.
+- Per-drum mix under the beat grid (click a drum name): sound, Volume / Pitch / Length → `pattern.soundParams` `drum.<lane>.*`.
+- Effects are cards (`PluginSlots`): drag the head to reorder; effects with `xy` show a square (two settings at once)
+  with a plain caption (`xy.<plugin>` text). Arrange shows an effects strip; drag a chip onto a row name or a clip
+  (`clip.plugins`, clip bus `${track}>c:${clipId}`).
+- FX / background sounds: category `fx`, `audio/fx.ts`; "Add to song" puts them on an "Effects" row.

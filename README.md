@@ -29,6 +29,7 @@ Space bar = play / pause. Work is saved automatically in the browser (localStora
 - [Basic Pitch](https://github.com/spotify/basic-pitch-ts) by Spotify — hum → notes in the browser (Apache 2.0); model files in `public/model/`
 - [@tonejs/midi](https://github.com/Tonejs/Midi) — MIDI export (MIT)
 - Piano samples: Salamander Grand Piano by Alexander Holm, CC BY 3.0, via [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) — in `public/samples/piano/`
+- Recorded drums: [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums), CC0 1.0 (public domain) — mixed and shortened by `scripts/build-drums.py` into `public/samples/drums/`
 - Pack samples (guitars, electric bass, cello, violin, harp, saxophone, trumpet, xylophone): [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) by Nicholaus Brosowsky, CC BY 3.0 — shortened and re-encoded by `scripts/build-packs.py` into `public/packs/`
 - Fonts: Inter, Vazirmatn (OFL) via Fontsource
 

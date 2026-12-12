@@ -121,6 +121,7 @@ export const SHIMMER: MeloPlugin = {
   techName: 'Chorus',
   icon: 'sparkle',
   simple: { param: 'wet', low: 'plugin.simple.subtle', high: 'plugin.simple.wide' },
+  xy: { x: 'rate', y: 'depth' },
   params: [
     { id: 'rate', name: 'Rate', min: 0.1, max: 8, default: 1.5, unit: 'Hz', curve: 'exp' },
     { id: 'depth', name: 'Depth', min: 0, max: 1, default: 0.6, unit: '%' },
@@ -140,6 +141,7 @@ export const WOBBLE: MeloPlugin = {
   techName: 'Tremolo',
   icon: 'pad',
   simple: { param: 'depth', low: 'plugin.simple.gentle', high: 'plugin.simple.strong' },
+  xy: { x: 'rate', y: 'depth' },
   params: [
     { id: 'rate', name: 'Rate', min: 0.5, max: 12, default: 4, unit: 'Hz', curve: 'exp' },
     { id: 'depth', name: 'Depth', min: 0, max: 1, default: 0.5, unit: '%' },
@@ -159,6 +161,7 @@ export const SWEEP: MeloPlugin = {
   techName: 'Phaser',
   icon: 'loop',
   simple: { param: 'wet', low: 'plugin.simple.subtle', high: 'plugin.simple.strong' },
+  xy: { x: 'rate', y: 'wet' },
   params: [
     { id: 'rate', name: 'Rate', min: 0.05, max: 4, default: 0.5, unit: 'Hz', curve: 'exp' },
     { id: 'octaves', name: 'Octaves', min: 1, max: 6, default: 3, step: 0.5 },
@@ -185,6 +188,7 @@ export const CRUNCH: MeloPlugin = {
   techName: 'Overdrive / Distortion',
   icon: 'lead',
   simple: { param: 'drive', low: 'plugin.simple.gentle', high: 'plugin.simple.strong' },
+  xy: { x: 'drive', y: 'tone' },
   params: [
     { id: 'drive', name: 'Drive', min: 0, max: 1, default: 0.6, unit: '%' },
     { id: 'tone', name: 'Tone (post filter)', min: 500, max: 12000, default: 4000, unit: 'Hz', curve: 'exp' },
@@ -206,6 +210,99 @@ export const CRUNCH: MeloPlugin = {
   },
 };
 
+/** Reverb for a slot (the fixed "Space" is in every chain; this one can be added, moved and put on rows/clips). */
+export const ROOM: MeloPlugin = {
+  id: 'melo.room',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'room',
+  techName: 'Reverb',
+  icon: 'pad',
+  xy: { x: 'decay', y: 'wet' },
+  params: [
+    { id: 'decay', name: 'Decay', min: 0.3, max: 12, default: 2.5, unit: 's', curve: 'exp' },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 0.4, unit: '%' },
+  ],
+  create() {
+    const reverb = new Tone.Reverb({ decay: 2.5, preDelay: 0.02, wet: 0.4 });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let decay = 2.5;
+    return instance(
+      reverb,
+      reverb,
+      {
+        decay: (v) => {
+          if (Math.abs(v - decay) < 0.1) return;
+          decay = v;
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => (reverb.decay = v), 200);
+        },
+        wet: ramp(reverb.wet),
+      },
+      [reverb],
+      () => reverb.ready,
+    );
+  },
+};
+
+/** Echo for a slot, with the beat-style ping-pong (left / right). */
+export const DELAY: MeloPlugin = {
+  id: 'melo.delay',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'delay',
+  techName: 'Ping-pong delay',
+  icon: 'loop',
+  xy: { x: 'time', y: 'feedback' },
+  params: [
+    { id: 'time', name: 'Delay time', min: 0.05, max: 1, default: 0.25, unit: 's', curve: 'exp' },
+    { id: 'feedback', name: 'Feedback', min: 0, max: 0.9, default: 0.35, unit: '%' },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 0.35, unit: '%' },
+  ],
+  create() {
+    const d = new Tone.PingPongDelay({ delayTime: 0.25, feedback: 0.35, wet: 0.35 });
+    return instance(d, d, { time: ramp(d.delayTime), feedback: ramp(d.feedback), wet: ramp(d.wet) }, [d]);
+  },
+};
+
+/** The classic "DJ filter": cutoff and resonance on one square. */
+export const FILTER: MeloPlugin = {
+  id: 'melo.filter',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'filter',
+  techName: 'Low-pass filter',
+  icon: 'sliders',
+  xy: { x: 'cutoff', y: 'resonance' },
+  params: [
+    { id: 'cutoff', name: 'Cutoff frequency', min: 80, max: 18000, default: 2000, unit: 'Hz', curve: 'exp' },
+    { id: 'resonance', name: 'Resonance (Q)', min: 0.3, max: 18, default: 2, curve: 'exp' },
+  ],
+  create() {
+    const f = new Tone.Filter({ type: 'lowpass', frequency: 2000, Q: 2, rolloff: -24 });
+    return instance(f, f, { cutoff: ramp(f.frequency), resonance: ramp(f.Q) }, [f]);
+  },
+};
+
+/** Moves the sound higher or lower; dragging it while playing gives a sliding sound. */
+export const PITCH: MeloPlugin = {
+  id: 'melo.pitch',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'pitch',
+  techName: 'Pitch shifter',
+  icon: 'slide',
+  xy: { x: 'pitch', y: 'wet' },
+  params: [
+    { id: 'pitch', name: 'Pitch', min: -12, max: 12, default: 0, unit: 'st' },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 1, unit: '%' },
+  ],
+  create() {
+    const p = new Tone.PitchShift({ pitch: 0, wet: 1 });
+    return instance(p, p, { pitch: (v) => (p.pitch = v), wet: ramp(p.wet) }, [p]);
+  },
+};
+
 export const EVEN: MeloPlugin = {
   id: 'melo.even',
   kind: 'effect',
@@ -214,6 +311,7 @@ export const EVEN: MeloPlugin = {
   techName: 'Compressor',
   icon: 'sliders',
   simple: { param: 'threshold', low: 'plugin.simple.strong', high: 'plugin.simple.gentle' },
+  xy: { x: 'threshold', y: 'ratio' },
   params: [
     { id: 'threshold', name: 'Threshold', min: -50, max: 0, default: -20, unit: 'dB' },
     { id: 'ratio', name: 'Ratio', min: 1, max: 20, default: 4, curve: 'exp' },
@@ -247,5 +345,5 @@ let registered = false;
 export function registerBuiltinPlugins(): void {
   if (registered) return;
   registered = true;
-  [SPACE, ECHO, GRIT, TONE, CRUNCH, SHIMMER, WOBBLE, SWEEP, EVEN].forEach(registerPlugin);
+  [SPACE, ECHO, GRIT, TONE, ROOM, DELAY, FILTER, PITCH, CRUNCH, SHIMMER, WOBBLE, SWEEP, EVEN].forEach(registerPlugin);
 }

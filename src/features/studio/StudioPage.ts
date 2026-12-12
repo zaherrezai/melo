@@ -24,7 +24,8 @@ import { store, newPattern } from '../../state/store';
 import { BEATS_PER_BAR, MAX_BARS, MAX_ROWS, uid, type Clip, type Note, type Pattern } from '../../models';
 import { PianoRoll, type LoopRange, type PianoRollHandle } from './PianoRoll';
 import { BeatGrid } from './BeatGrid';
-import { DRUM_KEYS, DRUM_LANES } from '../../audio/drums';
+import { DRUM_KEYS, DRUM_LANES, drumSetting, variantIds, type DrumKitOptions } from '../../audio/drums';
+import { MacroSlider } from '../../components/MacroSlider';
 import { BEATS, type Beat } from '../../audio/beats';
 import { newTrack, placeWithStudioEffects } from '../../state/store';
 import { trackName } from '../arrange/Track';
@@ -327,11 +328,81 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     renderEditorPanel(true);
   }
 
+  // ---- drum settings (per clip: which sound each drum uses, its volume, pitch and length) ----
+  let showAllDrums = false;
+  let drumLaneId: string | null = null;
   const beatGrid = BeatGrid({
     getPattern: () => draft(),
     onPreview: (m) => void engine.playNote(draft().presetId, m, 0.25),
     onCommit: () => commit(),
+    getShowAll: () => showAllDrums,
+    getSelectedLane: () => drumLaneId,
+    onSelectLane: (id) => {
+      drumLaneId = drumLaneId === id ? null : id;
+      beatGrid.render();
+      renderDrumMix();
+    },
   });
+  const drumMixHost = h('div', { class: 'drum-mix' });
+
+  function renderDrumMix() {
+    const kit = getSound(draft().presetId).options as DrumKitOptions | undefined;
+    const more = Button({
+      label: showAllDrums ? t('drums.fewer') : t('drums.more'),
+      icon: showAllDrums ? 'minus' : 'plus',
+      variant: 'subtle',
+      onClick: () => {
+        showAllDrums = !showAllDrums;
+        beatGrid.render();
+        renderDrumMix();
+      },
+    });
+    const lane = DRUM_LANES.find((l) => l.id === drumLaneId);
+    if (!lane) {
+      drumMixHost.replaceChildren(h('div', { class: 'drum-mix__head' }, h('span', { class: 'hint' }, t('drums.pickHint')), more));
+      return;
+    }
+    const key = (k: string) => `drum.${lane.id}.${k}`;
+    const cur = drumSetting(kit, draft().soundParams, lane.id);
+    const set = (k: string, v: number | undefined, structural = false) => {
+      const sp = (draft().soundParams ??= {});
+      if (v === undefined) delete sp[key(k)];
+      else sp[key(k)] = v;
+      if (!Object.keys(sp).length) delete draft().soundParams;
+      store.update(() => undefined, structural ? 'project' : 'sound');
+    };
+    const play = () => void engine.playNote(draft().presetId, lane.pitch, 0.25);
+    const ids = variantIds(lane.id);
+    const select = h(
+      'select',
+      { class: 'zoom__select', 'aria-label': t('drums.sound') },
+      ids.map((id) => h('option', { value: id, selected: id === cur.variant }, t(`drumSound.${id}` as TextKey))),
+    ) as HTMLSelectElement;
+    select.addEventListener('change', () => {
+      set('sound', ids.indexOf(select.value));
+      setTimeout(play, 50);
+    });
+    const userVal = (k: string, def: number) => draft().soundParams?.[key(k)] ?? def;
+    drumMixHost.replaceChildren(
+      h(
+        'div',
+        { class: 'drum-mix__head' },
+        h('strong', {}, t(`drum.${lane.id}` as TextKey)),
+        ids.length > 1 ? h('label', { class: 'drum-mix__sound' }, t('drums.sound'), select) : null,
+        IconButton({ icon: 'play', label: t('drums.try'), onClick: play }),
+        Button({ label: t('palette.reset'), icon: 'undo', variant: 'subtle', onClick: () => (['sound', 'vol', 'tune', 'decay'].forEach((k) => delete draft().soundParams?.[key(k)]), set('vol', undefined, true)) }),
+        h('span', { class: 'library__spacer' }),
+        more,
+      ),
+      h(
+        'div',
+        { class: 'drum-mix__sliders' },
+        MacroSlider({ label: t('drums.volume'), low: t('volume.quiet'), high: t('volume.loud'), value: userVal('vol', 0), min: -24, max: 6, step: 1, showValue: true, onInput: (v) => set('vol', v), onChange: play }),
+        MacroSlider({ label: t('drums.pitch'), low: t('pitch.lower'), high: t('pitch.higher'), value: userVal('tune', 0), min: -12, max: 12, step: 1, showValue: true, onInput: (v) => set('tune', v), onChange: play }),
+        MacroSlider({ label: t('drums.length'), low: t('drums.short'), high: t('drums.long'), value: userVal('decay', 1), min: 0.3, max: 3, step: 0.05, onInput: (v) => set('decay', v), onChange: play }),
+      ),
+    );
+  }
   /** The note editor in use: the beat grid for drum kits, the piano roll for everything else. */
   const editor = () => (drums() ? beatGrid : roll);
 
@@ -569,6 +640,39 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     commit(() => (draft().notes = []));
   }
 
+  /** Last melody sound and last drum kit, for the Melody / Drums switch. */
+  const lastSound = (kind: 'melody' | 'drums') => {
+    const id = localStorage.getItem(`melo.last.${kind}`);
+    const ok = id && listSounds().some((x) => x.id === id && (x.category === 'drums') === (kind === 'drums'));
+    return ok ? id! : kind === 'drums' ? 'drumsClassic' : 'piano';
+  };
+
+  function pickSound(soundId: string) {
+    const sound = getSound(soundId);
+    // Melody notes and drum hits do not mix: keep the current work as a clip and start fresh.
+    const switching = drums() !== (sound.category === 'drums');
+    if (switching && draft().notes.length) {
+      if (save(false, true)) toast(t('toast.keptAsClip'));
+      newDraft();
+    }
+    store.update(() => {
+      if (draft().presetId !== sound.id) {
+        // Styles belong to one sound; per-drum settings carry over to another kit.
+        const keepDrums = sound.category === 'drums' && drums() ? Object.entries(draft().soundParams ?? {}).filter(([k]) => k.startsWith('drum.')) : [];
+        delete draft().soundParams;
+        if (keepDrums.length) draft().soundParams = Object.fromEntries(keepDrums);
+        delete draft().effects.palette; // a new sound starts with every palette dot in the middle
+      }
+      draft().presetId = sound.id;
+    });
+    localStorage.setItem(`melo.last.${sound.category === 'drums' ? 'drums' : 'melody'}`, sound.id);
+  }
+
+  /** Melody / Drums switch: goes back to the last sound of that kind. */
+  function setMode(kind: 'melody' | 'drums') {
+    if ((kind === 'drums') !== drums()) pickSound(lastSound(kind));
+  }
+
   // ---- clips ----
   /** Saves the notes as a clip (or updates the clip being edited). Returns it. */
   function save(asNew: boolean, quiet = false): Pattern | null {
@@ -604,11 +708,11 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     if (!pattern) return;
     const p = store.project;
     const category = getSound(pattern.presetId).category;
-    const wantKind = category === 'drums' ? 'drums' : category === 'bass' ? 'bass' : 'melody';
+    const wantKind = category === 'drums' ? 'drums' : category === 'bass' ? 'bass' : category === 'fx' ? 'row4' : 'melody';
     let index = p.tracks.findIndex((tr) => tr.kind === wantKind);
-    if (index < 0 && wantKind === 'drums') {
-      // No drum row yet: add one if there is room, else use the last row.
-      if (p.tracks.length < MAX_ROWS) store.update((proj) => proj.tracks.push(newTrack('drums', '')));
+    if (index < 0 && (wantKind === 'drums' || wantKind === 'row4')) {
+      // No drum / effects row yet: add one if there is room, else use the last row.
+      if (p.tracks.length < MAX_ROWS) store.update((proj) => proj.tracks.push(newTrack(wantKind, wantKind === 'row4' ? t('arrange.fxRow') : '')));
       index = store.project.tracks.length - 1;
     }
     index = Math.max(0, index);
@@ -639,6 +743,14 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     const busy = rec.kind !== 'idle';
     const groups: ToolbarGroupDef[] = [
       {
+        id: 'mode',
+        bare: true,
+        items: [
+          { id: 'modeMelody', icon: 'piano', label: t('studio.modeMelody'), showLabel: true, active: !drums(), disabled: busy, onClick: () => setMode('melody') },
+          { id: 'modeDrums', icon: 'drums', label: t('studio.modeDrums'), showLabel: true, active: drums(), disabled: busy, onClick: () => setMode('drums') },
+        ],
+      },
+      {
         id: 'record',
         bare: true,
         items: [
@@ -649,7 +761,11 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
             primary: true,
             tone: 'record',
             disabled: rec.kind === 'detecting',
-            onClick: () => void toggleRecord(),
+            // Humming makes a melody: from the drums, switch to the last melody sound first.
+            onClick: () => {
+              if (drums() && rec.kind === 'idle') setMode('melody');
+              void toggleRecord();
+            },
           },
         ],
       },
@@ -689,8 +805,8 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         items: [{ id: 'addToSong', icon: 'layers', label: t('studio.addToSong'), showLabel: true, tone: 'accent', onClick: addToSong, disabled: busy || !d.notes.length }],
       },
     ];
-    // Drums: no humming, no higher/lower, and the beat grid needs no draw/erase tools.
-    const hiddenForDrums = new Set(['record', 'pitch', 'draw', 'erase', 'openRecording']);
+    // Drums: no higher/lower, and the beat grid needs no draw/erase tools. Record stays (it switches to melody).
+    const hiddenForDrums = new Set(['pitch', 'draw', 'erase', 'openRecording']);
     const shown = drums()
       ? groups.filter((g) => !hiddenForDrums.has(g.id)).map((g) => ({ ...g, items: (g.items ?? []).filter((i) => !hiddenForDrums.has(i.id)) }))
       : groups;
@@ -717,6 +833,10 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   function renderHint() {
     if (drums()) {
       hintHost.textContent = draft().notes.length ? t('studio.beatKeysHint') : `${t('studio.beatEmpty')} ${t('studio.beatKeysHint')}`;
+      return;
+    }
+    if (getSound(draft().presetId).category === 'fx') {
+      hintHost.textContent = t('studio.fxHint');
       return;
     }
     const keys = t('studio.keysHint', { note: `C${Math.floor(baseNote / 12) - 1}` });
@@ -775,6 +895,10 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       );
     }
     children.push(editor().el);
+    if (mode === 'drums') {
+      renderDrumMix();
+      children.push(drumMixHost);
+    }
     if (mode === 'melody') {
       children.push(heightGrip());
       requestAnimationFrame(() => rollHeight && setRollHeight(rollHeight));
@@ -832,21 +956,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
             name: soundName(sound),
             icon: sound.icon,
             selected: sound.id === d.presetId,
-            onSelect: () => {
-              // Melody notes and drum hits do not mix: keep the current work as a clip and start fresh.
-              const switching = drums() !== (sound.category === 'drums');
-              if (switching && draft().notes.length) {
-                if (save(false, true)) toast(t('toast.keptAsClip'));
-                newDraft();
-              }
-              store.update(() => {
-                if (draft().presetId !== sound.id) {
-                  delete draft().soundParams; // styles belong to one sound
-                  delete draft().effects.palette; // a new sound starts with every palette dot in the middle
-                }
-                draft().presetId = sound.id;
-              });
-            },
+            onSelect: () => pickSound(sound.id),
             onPreview: () => void engine.previewPreset(sound.id),
           }),
         ),

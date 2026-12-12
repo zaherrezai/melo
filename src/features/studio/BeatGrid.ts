@@ -13,6 +13,11 @@ export interface BeatGridProps {
   getPattern: () => Pattern;
   onPreview: (pitch: number, velocity: number) => void;
   onCommit: () => void; // steps changed (save + undo point)
+  /** Show every drum, not only the main ones (drums that have hits are always shown). */
+  getShowAll?: () => boolean;
+  /** The drum whose settings are open; clicking a drum name selects it. */
+  getSelectedLane?: () => string | null;
+  onSelectLane?: (laneId: string) => void;
 }
 
 /**
@@ -73,13 +78,24 @@ export function BeatGrid(p: BeatGridProps): PianoRollHandle {
     columns = Array.from({ length: steps }, () => []);
     labels = new Map();
     const cells: HTMLElement[] = [];
-    for (const lane of DRUM_LANES) {
+    const used = new Set(pattern.notes.map((n) => n.pitch));
+    const shown = DRUM_LANES.filter((l) => l.main || used.has(l.pitch) || p.getShowAll?.() || p.getSelectedLane?.() === l.id);
+    for (const lane of shown) {
       const name = t(`drum.${lane.id}` as TextKey);
+      const selected = p.getSelectedLane?.() === lane.id;
       const label = h(
         'button',
-        { type: 'button', class: 'beat__label', onClick: () => p.onPreview(lane.pitch, LOUD), title: name },
+        {
+          type: 'button',
+          class: `beat__label${selected ? ' is-selected' : ''}`,
+          onClick: () => {
+            p.onPreview(lane.pitch, LOUD);
+            p.onSelectLane?.(lane.id);
+          },
+          title: name,
+        },
         h('span', {}, name),
-        h('kbd', { class: 'beat__key' }, lane.key.replace('Key', '')),
+        lane.key ? h('kbd', { class: 'beat__key' }, lane.key.replace('Key', '')) : null,
       );
       labels.set(lane.pitch, label);
       cells.push(label);

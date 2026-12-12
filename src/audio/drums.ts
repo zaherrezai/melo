@@ -1,119 +1,378 @@
 import * as Tone from 'tone';
 
 /**
- * Drum kits made with synthesis (no recordings, so no licence questions).
+ * Drum kits: real recordings (Virtuosity Drums, CC0, public/samples/drums, made by scripts/build-drums.py)
+ * mixed with synthesized sounds (808 kicks, claps, electronic hats).
  * Each lane is one drum; notes use General MIDI drum numbers, so MIDI export and
  * sample-based kits from sound packs (category "drums", recordings keyed by these notes) work the same way.
+ *
+ * Every lane has several sounds ("variants", e.g. kick: acoustic / 808 boom / punchy / lo-fi / deep).
+ * A kit (presets.json, kind "drums") picks a variant and a pitch / length / level per lane, so kits
+ * really sound different. The user can change each drum of a clip (Pattern.soundParams):
+ *   drum.<lane>.sound  index into DRUM_VARIANTS[lane]
+ *   drum.<lane>.vol    dB, -24..+6
+ *   drum.<lane>.tune   semitones, -12..+12
+ *   drum.<lane>.decay  length factor, 0.3..3
  */
 
 export interface DrumLane {
   id: string;
   pitch: number; // General MIDI drum note
-  key: string; // computer key (physical position)
+  key?: string; // computer key (physical position)
+  main?: boolean; // shown without "More drums"
 }
 
 /** Top to bottom as shown in the beat grid. */
 export const DRUM_LANES: DrumLane[] = [
-  { id: 'openHat', pitch: 46, key: 'KeyF' },
-  { id: 'closedHat', pitch: 42, key: 'KeyD' },
-  { id: 'clap', pitch: 39, key: 'KeyG' },
-  { id: 'snare', pitch: 38, key: 'KeyS' },
-  { id: 'rim', pitch: 37, key: 'KeyH' },
-  { id: 'highTom', pitch: 50, key: 'KeyK' },
-  { id: 'lowTom', pitch: 45, key: 'KeyJ' },
-  { id: 'kick', pitch: 36, key: 'KeyA' },
+  { id: 'crash', pitch: 49, key: 'KeyL', main: true },
+  { id: 'ride', pitch: 51 },
+  { id: 'openHat', pitch: 46, key: 'KeyF', main: true },
+  { id: 'closedHat', pitch: 42, key: 'KeyD', main: true },
+  { id: 'shaker', pitch: 70 },
+  { id: 'tambourine', pitch: 54 },
+  { id: 'cowbell', pitch: 56 },
+  { id: 'clave', pitch: 75 },
+  { id: 'triangle', pitch: 81 },
+  { id: 'bongo', pitch: 60 },
+  { id: 'highConga', pitch: 62 },
+  { id: 'lowConga', pitch: 64 },
+  { id: 'clap', pitch: 39, key: 'KeyG', main: true },
+  { id: 'snare', pitch: 38, key: 'KeyS', main: true },
+  { id: 'rim', pitch: 37, key: 'KeyH', main: true },
+  { id: 'highTom', pitch: 50, key: 'KeyK', main: true },
+  { id: 'midTom', pitch: 47 },
+  { id: 'lowTom', pitch: 45, key: 'KeyJ', main: true },
+  { id: 'kick', pitch: 36, key: 'KeyA', main: true },
 ];
 
-export const DRUM_KEYS: Record<string, number> = Object.fromEntries(DRUM_LANES.map((l) => [l.key, l.pitch]));
+export const DRUM_KEYS: Record<string, number> = Object.fromEntries(DRUM_LANES.filter((l) => l.key).map((l) => [l.key!, l.pitch]));
+const laneByPitch = new Map(DRUM_LANES.map((l) => [l.pitch, l]));
+export const drumLane = (pitch: number) => laneByPitch.get(pitch);
+
+// ---------- sounds ----------
+
+interface HitParams {
+  tune: number; // semitones
+  decay: number; // length factor
+}
+interface Voice {
+  hit(time: number, velocity: number, p: HitParams): void;
+  dispose(): void;
+}
+type Recipe = (out: Tone.InputNode) => Voice;
+
+const st = (hz: number, semis: number) => hz * Math.pow(2, semis / 12);
+
+/** Keeps every node so the voice can dispose them. */
+function make(out: Tone.InputNode, build: (keep: <T extends { dispose(): unknown }>(n: T) => T, out: Tone.InputNode) => Voice['hit']): Voice {
+  const nodes: { dispose(): unknown }[] = [];
+  const keep = <T extends { dispose(): unknown }>(n: T) => (nodes.push(n), n);
+  const hit = build(keep, out);
+  return { hit, dispose: () => nodes.forEach((n) => n.dispose()) };
+}
+
+const env = (decay: number, attack = 0.001) => ({ attack, decay, sustain: 0, release: 0.02 });
+
+/** A pitched drum body (kick, tom, conga): a sine whose pitch falls quickly. */
+const membrane = (hz: number, o: { pitchDecay: number; octaves: number; decay: number; db: number; drive?: number; lowpass?: number; click?: number }): Recipe => (out) =>
+  make(out, (keep) => {
+    let dest: Tone.InputNode = out;
+    if (o.lowpass) dest = keep(new Tone.Filter(o.lowpass, 'lowpass')).connect(out);
+    if (o.drive) dest = keep(new Tone.Distortion({ distortion: o.drive, oversample: '2x' })).connect(dest as Tone.ToneAudioNode);
+    const body = keep(new Tone.MembraneSynth({ pitchDecay: o.pitchDecay, octaves: o.octaves, envelope: env(o.decay) })).connect(dest);
+    body.volume.value = o.db;
+    let click: Tone.NoiseSynth | null = null;
+    if (o.click !== undefined) {
+      const hp = keep(new Tone.Filter(3000, 'highpass')).connect(out);
+      click = keep(new Tone.NoiseSynth({ envelope: env(0.008) })).connect(hp);
+      click.volume.value = o.click;
+    }
+    return (t, v, p) => {
+      body.envelope.decay = o.decay * p.decay;
+      body.triggerAttackRelease(st(hz, p.tune), 0.05, t, v);
+      click?.triggerAttackRelease(0.01, t, v);
+    };
+  });
+
+/** Noise through a filter (snare wires, hats, shakers, cymbal wash). */
+const noise = (o: { type?: 'white' | 'pink' | 'brown'; filter: BiquadFilterType; hz: number; q?: number; decay: number; attack?: number; db: number; body?: { hz: number; decay: number; db: number }; bursts?: number }): Recipe => (out) =>
+  make(out, (keep) => {
+    const filter = keep(new Tone.Filter({ type: o.filter, frequency: o.hz, Q: o.q ?? 1 })).connect(out);
+    const n = keep(new Tone.NoiseSynth({ noise: { type: o.type ?? 'white' }, envelope: env(o.decay, o.attack) })).connect(filter);
+    n.volume.value = o.db;
+    const burst = o.bursts ? keep(new Tone.NoiseSynth({ envelope: env(0.011) })).connect(filter) : null;
+    if (burst) burst.volume.value = o.db;
+    let body: Tone.MembraneSynth | null = null;
+    if (o.body) {
+      body = keep(new Tone.MembraneSynth({ pitchDecay: 0.01, octaves: 1.5, envelope: env(o.body.decay) })).connect(out);
+      body.volume.value = o.body.db;
+    }
+    return (t, v, p) => {
+      filter.frequency.setValueAtTime(st(o.hz, p.tune), t);
+      n.envelope.decay = o.decay * p.decay;
+      const delay = burst ? o.bursts! * 0.011 : 0;
+      if (burst) for (let i = 0; i < o.bursts!; i++) burst.triggerAttackRelease(0.008, t + i * 0.011, v);
+      n.triggerAttackRelease(0.02, t + delay, v);
+      if (body && o.body) body.triggerAttackRelease(st(o.body.hz, p.tune), 0.03, t, v);
+    };
+  });
+
+/** Metallic ring (hats, cymbals, tambourine), optionally with a noise wash on top. */
+const metal = (o: { hz: number; harmonicity: number; modulationIndex: number; resonance: number; decay: number; db: number; wash?: { hz: number; decay: number; db: number } }): Recipe => (out) =>
+  make(out, (keep) => {
+    const m = keep(new Tone.MetalSynth({ envelope: { attack: 0.001, decay: o.decay, release: 0.02 }, harmonicity: o.harmonicity, modulationIndex: o.modulationIndex, resonance: o.resonance, octaves: 1.5 })).connect(out);
+    m.volume.value = o.db;
+    let wash: Tone.NoiseSynth | null = null;
+    if (o.wash) {
+      const hp = keep(new Tone.Filter(o.wash.hz, 'highpass')).connect(out);
+      wash = keep(new Tone.NoiseSynth({ envelope: env(o.wash.decay) })).connect(hp);
+      wash.volume.value = o.wash.db;
+    }
+    return (t, v, p) => {
+      m.envelope.decay = o.decay * p.decay;
+      m.triggerAttackRelease(st(o.hz, p.tune), 0.02, t, v);
+      if (wash && o.wash) {
+        wash.envelope.decay = o.wash.decay * p.decay;
+        wash.triggerAttackRelease(0.02, t, v);
+      }
+    };
+  });
+
+/** Short tuned tones (cowbell, clave, woodblock). */
+const tone = (o: { freqs: number[]; type: 'sine' | 'square' | 'triangle'; decay: number; db: number; bandpass?: number }): Recipe => (out) =>
+  make(out, (keep) => {
+    const dest = o.bandpass ? keep(new Tone.Filter({ type: 'bandpass', frequency: o.bandpass, Q: 2 })).connect(out) : out;
+    const oscs = o.freqs.map(() => {
+      const s = keep(new Tone.Synth({ oscillator: { type: o.type }, envelope: env(o.decay) })).connect(dest);
+      s.volume.value = o.db;
+      return s;
+    });
+    return (t, v, p) =>
+      oscs.forEach((s, i) => {
+        s.envelope.decay = o.decay * p.decay;
+        s.triggerAttackRelease(st(o.freqs[i], p.tune), 0.02, t, v);
+      });
+  });
+
+// ---------- recorded sounds ----------
+
+const SAMPLE_FILES = ['kick', 'snare', 'rim', 'rimshot', 'closedHat', 'halfHat', 'pedalHat', 'openHat', 'crash', 'ride', 'rideBell', 'highTom', 'lowTom', 'cowbell', 'clave', 'highConga', 'lowConga', 'shaker', 'tambourine', 'triangle', 'bongo'];
+const drumBuffers = new Map<string, AudioBuffer>();
+let drumLoad: Promise<boolean> | null = null;
+
+/** Loads the recorded drums once (about 0.5 MB). Resolves false if they could not be loaded (synth sounds still play). */
+export function loadDrumSamples(): Promise<boolean> {
+  if (!drumLoad) {
+    drumLoad = (async () => {
+      try {
+        const raw = Tone.getContext().rawContext as BaseAudioContext;
+        await Promise.all(
+          SAMPLE_FILES.map(async (f) => {
+            const r = await fetch(`${import.meta.env.BASE_URL}samples/drums/${f}.mp3`);
+            if (!r.ok) throw new Error(`${r.status} ${f}`);
+            drumBuffers.set(f, await raw.decodeAudioData(await r.arrayBuffer()));
+          }),
+        );
+        return true;
+      } catch (e) {
+        console.warn('Recorded drums failed to load.', e);
+        drumLoad = null;
+        return false;
+      }
+    })();
+  }
+  return drumLoad;
+}
+export const drumSamplesReady = () => drumBuffers.size === SAMPLE_FILES.length;
+
+/**
+ * A recorded drum. Each hit is a one-shot buffer source made in the same audio context as the
+ * lane's output (works in offline rendering too). Pitch = playback speed; "length" shorter than 1 fades it early.
+ */
+const sample = (file: string, o: { db?: number; tune?: number } = {}): Recipe => (out) => {
+  const node = out as Tone.ToneAudioNode;
+  return {
+    hit: (t, v, p) => {
+      const buf = drumBuffers.get(file);
+      if (!buf) return;
+      const ctx = node.context.rawContext as BaseAudioContext;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const rate = Math.pow(2, (p.tune + (o.tune ?? 0)) / 12);
+      src.playbackRate.value = rate;
+      const g = ctx.createGain();
+      const level = Tone.dbToGain(o.db ?? 0) * Math.max(0.05, v);
+      g.gain.setValueAtTime(level, t);
+      if (p.decay < 1) {
+        const len = (buf.duration / rate) * p.decay;
+        g.gain.setValueAtTime(level, t + len * 0.4);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+        src.stop(t + len + 0.02);
+      }
+      src.connect(g);
+      Tone.connect(g, node);
+      src.onended = () => g.disconnect();
+      src.start(t);
+    },
+    dispose: () => {},
+  };
+};
+
+/** Lane -> its sounds; the first one is used when a kit does not say. */
+export const DRUM_VARIANTS: Record<string, Record<string, Recipe>> = {
+  kick: {
+    real: sample('kick'),
+    acoustic: membrane(55, { pitchDecay: 0.03, octaves: 4, decay: 0.35, db: -4, click: -20 }),
+    boom808: membrane(42, { pitchDecay: 0.09, octaves: 5, decay: 1.2, db: -4 }),
+    punchy: membrane(50, { pitchDecay: 0.02, octaves: 6, decay: 0.45, db: -8, drive: 0.35, click: -16 }),
+    lofi: membrane(55, { pitchDecay: 0.04, octaves: 4, decay: 0.3, db: -3, lowpass: 900 }),
+    deep: membrane(36, { pitchDecay: 0.16, octaves: 3, decay: 1.7, db: -3 }),
+  },
+  snare: {
+    real: sample('snare'),
+    acoustic: noise({ filter: 'highpass', hz: 1200, decay: 0.2, db: -13, body: { hz: 190, decay: 0.12, db: -12 } }),
+    tight: noise({ filter: 'highpass', hz: 2000, decay: 0.12, db: -10, body: { hz: 230, decay: 0.08, db: -10 } }),
+    lofi: noise({ type: 'pink', filter: 'lowpass', hz: 3500, decay: 0.16, db: -10, body: { hz: 180, decay: 0.1, db: -12 } }),
+    brush: noise({ type: 'pink', filter: 'highpass', hz: 2500, decay: 0.35, attack: 0.02, db: -14 }),
+    trap: noise({ filter: 'highpass', hz: 1800, decay: 0.1, db: -9, body: { hz: 260, decay: 0.05, db: -9 } }),
+  },
+  clap: {
+    clap: noise({ filter: 'bandpass', hz: 1100, q: 1.2, decay: 0.18, db: -2, bursts: 3 }),
+    snap: noise({ filter: 'highpass', hz: 2500, decay: 0.05, db: -4 }),
+    big: noise({ filter: 'bandpass', hz: 1000, q: 0.8, decay: 0.4, db: -4, bursts: 5 }),
+  },
+  closedHat: {
+    real: sample('closedHat'),
+    realHalf: sample('halfHat'),
+    realPedal: sample('pedalHat'),
+    metal: metal({ hz: 320, harmonicity: 5.1, modulationIndex: 32, resonance: 4500, decay: 0.05, db: -24 }),
+    electronic: noise({ filter: 'highpass', hz: 7000, decay: 0.04, db: -14 }),
+    lofi: noise({ type: 'pink', filter: 'bandpass', hz: 6000, q: 0.7, decay: 0.05, db: -10 }),
+  },
+  openHat: {
+    real: sample('openHat'),
+    metal: metal({ hz: 320, harmonicity: 5.1, modulationIndex: 32, resonance: 4500, decay: 0.35, db: -24 }),
+    electronic: noise({ filter: 'highpass', hz: 7000, decay: 0.3, db: -15 }),
+    lofi: noise({ type: 'pink', filter: 'bandpass', hz: 6000, q: 0.7, decay: 0.3, db: -11 }),
+  },
+  crash: {
+    real: sample('crash'),
+    crash: metal({ hz: 300, harmonicity: 3.1, modulationIndex: 20, resonance: 5000, decay: 1.4, db: -26, wash: { hz: 4000, decay: 1.5, db: -20 } }),
+    splash: metal({ hz: 420, harmonicity: 3.7, modulationIndex: 24, resonance: 6000, decay: 0.6, db: -26, wash: { hz: 5000, decay: 0.6, db: -20 } }),
+    electronic: noise({ filter: 'highpass', hz: 3500, decay: 1.6, db: -16 }),
+  },
+  ride: {
+    real: sample('ride'),
+    realBell: sample('rideBell'),
+    ride: metal({ hz: 500, harmonicity: 5.8, modulationIndex: 16, resonance: 7000, decay: 1.2, db: -26 }),
+    bell: metal({ hz: 700, harmonicity: 2.1, modulationIndex: 8, resonance: 8000, decay: 0.9, db: -24 }),
+  },
+  shaker: {
+    real: sample('shaker'),
+    shaker: noise({ filter: 'highpass', hz: 5000, decay: 0.08, attack: 0.02, db: -16 }),
+    soft: noise({ type: 'pink', filter: 'bandpass', hz: 4000, decay: 0.12, attack: 0.03, db: -14 }),
+  },
+  tambourine: {
+    real: sample('tambourine'),
+    tambourine: metal({ hz: 900, harmonicity: 8, modulationIndex: 20, resonance: 8000, decay: 0.25, db: -26, wash: { hz: 7000, decay: 0.15, db: -20 } }),
+  },
+  cowbell: {
+    real: sample('cowbell'),
+    electronic: tone({ freqs: [540, 800], type: 'square', decay: 0.3, db: -22, bandpass: 800 }),
+    acoustic: tone({ freqs: [560, 845], type: 'triangle', decay: 0.18, db: -14 }),
+  },
+  clave: {
+    real: sample('clave'),
+    clave: tone({ freqs: [2500], type: 'sine', decay: 0.05, db: -12 }),
+    woodblock: tone({ freqs: [1200], type: 'triangle', decay: 0.06, db: -10 }),
+  },
+  highConga: { real: sample('highConga'), conga: membrane(330, { pitchDecay: 0.01, octaves: 1.2, decay: 0.25, db: -8 }) },
+  lowConga: { real: sample('lowConga'), conga: membrane(220, { pitchDecay: 0.01, octaves: 1.2, decay: 0.3, db: -8 }) },
+  rim: {
+    real: sample('rim'),
+    realShot: sample('rimshot'),
+    rim: membrane(520, { pitchDecay: 0.005, octaves: 0.5, decay: 0.04, db: -10 }),
+    click: noise({ filter: 'bandpass', hz: 1800, q: 3, decay: 0.02, db: -4 }),
+  },
+  triangle: { real: sample('triangle') },
+  bongo: { real: sample('bongo') },
+  highTom: {
+    real: sample('highTom'),
+    acoustic: membrane(165, { pitchDecay: 0.03, octaves: 2, decay: 0.35, db: -8 }),
+    electronic: membrane(180, { pitchDecay: 0.2, octaves: 2.5, decay: 0.6, db: -8 }),
+  },
+  midTom: {
+    real: sample('lowTom', { tune: 4 }),
+    acoustic: membrane(130, { pitchDecay: 0.03, octaves: 2, decay: 0.38, db: -8 }),
+    electronic: membrane(140, { pitchDecay: 0.2, octaves: 2.5, decay: 0.65, db: -8 }),
+  },
+  lowTom: {
+    real: sample('lowTom'),
+    acoustic: membrane(100, { pitchDecay: 0.03, octaves: 2, decay: 0.4, db: -8 }),
+    electronic: membrane(105, { pitchDecay: 0.2, octaves: 2.5, decay: 0.7, db: -8 }),
+  },
+};
+
+export const variantIds = (lane: string) => Object.keys(DRUM_VARIANTS[lane] ?? {});
 
 /** Kit settings (presets.json → instruments[].options for kind "drums"). */
 export interface DrumKitOptions {
-  kickFreq: number;
-  kickDecay: number;
-  kickPitchDecay: number;
-  kickOctaves: number;
-  snareTone: number;
-  snareDecay: number;
-  snareNoise: 'white' | 'pink' | 'brown';
-  snareHighpass: number;
-  snareLevel: number; // dB
-  clapDecay: number;
-  hatFreq: number;
-  hatDecay: number;
-  openHatDecay: number;
-  hatVolume: number;
-  tomLow: number;
-  tomHigh: number;
-  tomDecay: number;
-  rimFreq: number;
+  sounds?: Record<string, string>; // lane -> variant
+  tune?: Record<string, number>; // lane -> semitones
+  decay?: Record<string, number>; // lane -> length factor
+  level?: Record<string, number>; // lane -> dB
 }
 
-const DEFAULTS: DrumKitOptions = {
-  kickFreq: 50,
-  kickDecay: 0.45,
-  kickPitchDecay: 0.05,
-  kickOctaves: 6,
-  snareTone: 190,
-  snareDecay: 0.2,
-  snareNoise: 'white',
-  snareHighpass: 1200,
-  snareLevel: 0,
-  clapDecay: 0.18,
-  hatFreq: 320,
-  hatDecay: 0.05,
-  openHatDecay: 0.35,
-  hatVolume: -24,
-  tomLow: 105,
-  tomHigh: 160,
-  tomDecay: 0.35,
-  rimFreq: 520,
-};
+/** One drum's current settings: the user's change, else the kit's, else neutral. */
+export function drumSetting(kit: DrumKitOptions | undefined, user: Record<string, number> | undefined, lane: string) {
+  const ids = variantIds(lane);
+  const userSound = user?.[`drum.${lane}.sound`];
+  const variant = userSound !== undefined ? ids[Math.round(userSound)] : kit?.sounds?.[lane];
+  return {
+    variant: variant && ids.includes(variant) ? variant : ids[0],
+    vol: (kit?.level?.[lane] ?? 0) + (user?.[`drum.${lane}.vol`] ?? 0),
+    tune: (kit?.tune?.[lane] ?? 0) + (user?.[`drum.${lane}.tune`] ?? 0),
+    decay: (kit?.decay?.[lane] ?? 1) * (user?.[`drum.${lane}.decay`] ?? 1),
+  };
+}
 
 export interface DrumKit {
   hit(pitch: number, time: number, velocity: number): void;
+  setMix(user: Record<string, number> | undefined): void;
   dispose(): void;
 }
 
-export function createDrumKit(options: Partial<DrumKitOptions> | undefined, out: Tone.InputNode): DrumKit {
-  const o = { ...DEFAULTS, ...options };
-  const nodes: { dispose(): void }[] = [];
-  const keep = <T extends { dispose(): void }>(n: T) => (nodes.push(n), n);
+export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.InputNode): DrumKit {
+  let user: Record<string, number> | undefined;
+  /**
+   * Every drum's voice is made now (in the current audio context, which matters for offline
+   * rendering: hits are played later, when another context may be current) and again when its sound is swapped.
+   */
+  const lanes = new Map<string, { variant: string; voice: Voice; gain: Tone.Gain }>();
 
-  const kick = keep(
-    new Tone.MembraneSynth({ pitchDecay: o.kickPitchDecay, octaves: o.kickOctaves, envelope: { attack: 0.001, decay: o.kickDecay, sustain: 0, release: 0.05 } }),
-  ).connect(out);
-  kick.volume.value = -6;
-
-  const snareFilter = keep(new Tone.Filter(o.snareHighpass, 'highpass')).connect(out);
-  const snareNoise = keep(new Tone.NoiseSynth({ noise: { type: o.snareNoise }, envelope: { attack: 0.001, decay: o.snareDecay, sustain: 0, release: 0.02 } })).connect(snareFilter);
-  const snareBody = keep(new Tone.MembraneSynth({ pitchDecay: 0.01, octaves: 1.5, envelope: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.02 } })).connect(out);
-  snareBody.volume.value = -12;
-  snareNoise.volume.value = -13 + o.snareLevel;
-  snareBody.volume.value += o.snareLevel;
-
-  const clapFilter = keep(new Tone.Filter({ type: 'bandpass', frequency: 1100, Q: 1.2 })).connect(out);
-  const clapBurst = keep(new Tone.NoiseSynth({ envelope: { attack: 0.001, decay: 0.012, sustain: 0, release: 0.005 } })).connect(clapFilter);
-  const clapTail = keep(new Tone.NoiseSynth({ envelope: { attack: 0.001, decay: o.clapDecay, sustain: 0, release: 0.02 } })).connect(clapFilter);
-  clapBurst.volume.value = -2;
-  clapTail.volume.value = -2;
-
-  const hat = (decay: number) => {
-    const s = keep(
-      new Tone.MetalSynth({ envelope: { attack: 0.001, decay, release: 0.01 }, harmonicity: 5.1, modulationIndex: 32, resonance: 4500, octaves: 1.5 }),
-    ).connect(out);
-    s.frequency.value = o.hatFreq;
-    s.volume.value = o.hatVolume;
-    return s;
+  const laneVoice = (lane: string) => {
+    const s = drumSetting(options, user, lane);
+    const l = lanes.get(lane)!;
+    return { l, s };
   };
-  const closedHat = hat(o.hatDecay);
-  const openHat = hat(o.openHatDecay);
-
-  const tom = () => keep(new Tone.MembraneSynth({ pitchDecay: 0.03, octaves: 2, envelope: { attack: 0.001, decay: o.tomDecay, sustain: 0, release: 0.05 } })).connect(out);
-  const lowTom = tom();
-  const highTom = tom();
-  lowTom.volume.value = highTom.volume.value = -8;
-  const rim = keep(new Tone.MembraneSynth({ pitchDecay: 0.005, octaves: 0.5, envelope: { attack: 0.001, decay: 0.04, sustain: 0, release: 0.01 } })).connect(out);
-  rim.volume.value = -10;
+  const build = (lane: string) => {
+    const s = drumSetting(options, user, lane);
+    let l = lanes.get(lane);
+    if (l && l.variant !== s.variant) {
+      const old = l;
+      setTimeout(() => {
+        old.voice.dispose();
+        old.gain.dispose();
+      }, 3000);
+      l = undefined;
+    }
+    if (!l) {
+      const gain = new Tone.Gain(Tone.dbToGain(s.vol)).connect(out as Tone.ToneAudioNode);
+      l = { variant: s.variant, voice: DRUM_VARIANTS[lane][s.variant](gain), gain };
+      lanes.set(lane, l);
+    }
+  };
+  for (const lane of DRUM_LANES) if (DRUM_VARIANTS[lane.id]) build(lane.id);
 
   // A drum cannot start before its previous hit (a live key press can come "before" scheduled hits): skip that hit.
   const safe = (fn: () => void) => {
@@ -124,31 +383,32 @@ export function createDrumKit(options: Partial<DrumKitOptions> | undefined, out:
     }
   };
 
-  const voices: Record<number, (t: number, v: number) => void> = {
-    36: (t, v) => kick.triggerAttackRelease(o.kickFreq, 0.1, t, v),
-    38: (t, v) => {
-      snareNoise.triggerAttackRelease(0.1, t, v);
-      snareBody.triggerAttackRelease(o.snareTone, 0.05, t, v);
-    },
-    39: (t, v) => {
-      for (let i = 0; i < 3; i++) clapBurst.triggerAttackRelease(0.01, t + i * 0.011, v);
-      clapTail.triggerAttackRelease(0.05, t + 0.033, v);
-    },
-    42: (t, v) => {
-      openHat.triggerRelease(t); // a closed hat stops an open one, like a real hi-hat
-      closedHat.triggerAttackRelease(o.hatFreq, 0.03, t, v);
-    },
-    46: (t, v) => openHat.triggerAttackRelease(o.hatFreq, o.openHatDecay, t, v),
-    45: (t, v) => lowTom.triggerAttackRelease(o.tomLow, 0.1, t, v),
-    50: (t, v) => highTom.triggerAttackRelease(o.tomHigh, 0.1, t, v),
-    37: (t, v) => rim.triggerAttackRelease(o.rimFreq, 0.02, t, v),
-  };
-
   return {
     hit: (pitch, time, velocity) => {
-      const voice = voices[pitch];
-      if (voice) safe(() => voice(time, velocity));
+      const lane = drumLane(pitch);
+      if (!lane || !DRUM_VARIANTS[lane.id]) return;
+      const { l, s } = laneVoice(lane.id);
+      if (lane.id === 'closedHat') {
+        // A closed hat stops an open one, like a real hi-hat.
+        const open = lanes.get('openHat');
+        open?.gain.gain.cancelScheduledValues(time);
+        open?.gain.gain.linearRampToValueAtTime(0, time + 0.02);
+      }
+      if (lane.id === 'openHat') l.gain.gain.setValueAtTime(Tone.dbToGain(s.vol), time);
+      safe(() => l.voice.hit(time, velocity, { tune: s.tune, decay: s.decay }));
     },
-    dispose: () => nodes.forEach((n) => n.dispose()),
+    setMix: (u) => {
+      user = u;
+      for (const lane of DRUM_LANES) if (DRUM_VARIANTS[lane.id]) build(lane.id); // swapped sounds
+      for (const [lane, l] of lanes) {
+        const s = drumSetting(options, user, lane);
+        l.gain.gain.rampTo(Tone.dbToGain(s.vol), 0.05);
+      }
+    },
+    dispose: () =>
+      lanes.forEach((l) => {
+        l.voice.dispose();
+        l.gain.dispose();
+      }),
   };
 }

@@ -1,7 +1,8 @@
 import * as Tone from 'tone';
 import presets from './presets.json';
 import type { PluginParam } from './plugins/types';
-import { createDrumKit, type DrumKitOptions } from './drums';
+import { createDrumKit, drumSamplesReady, loadDrumSamples, type DrumKitOptions } from './drums';
+import { createFx, type FxType } from './fx';
 import { paletteChain, paletteParams, type SoundPalette } from './palette';
 
 /**
@@ -10,14 +11,14 @@ import { paletteChain, paletteParams, type SoundPalette } from './palette';
  * played through the same Instrument interface and share the same "Advanced" settings.
  */
 
-export type SoundCategory = 'keys' | 'bass' | 'guitar' | 'strings' | 'winds' | 'synth' | 'drums' | 'other';
-export const SOUND_CATEGORIES: SoundCategory[] = ['keys', 'bass', 'guitar', 'strings', 'winds', 'synth', 'drums', 'other'];
+export type SoundCategory = 'keys' | 'bass' | 'guitar' | 'strings' | 'winds' | 'synth' | 'drums' | 'fx' | 'other';
+export const SOUND_CATEGORIES: SoundCategory[] = ['keys', 'bass', 'guitar', 'strings', 'winds', 'synth', 'drums', 'fx', 'other'];
 
 export interface SoundDef {
   id: string;
   icon: string;
   category: SoundCategory;
-  kind: 'sampler' | 'synth' | 'fm' | 'mono' | 'pluck' | 'membrane' | 'drums';
+  kind: 'sampler' | 'synth' | 'fm' | 'mono' | 'pluck' | 'membrane' | 'drums' | 'fx';
   options?: Record<string, unknown>;
   samples?: string; // sample set id (for kind "sampler")
   glide: { oscillator: string };
@@ -111,16 +112,19 @@ export function loadSampleSet(id: string): Promise<boolean> {
 /** Makes sure every sample set used by these sounds is loaded. */
 export async function loadSounds(soundIds: Iterable<string>): Promise<void> {
   const sets = new Set<string>();
+  let drums = false;
   for (const id of soundIds) {
     const s = getSound(id);
     if (s.kind === 'sampler' && s.samples) sets.add(s.samples);
+    if (s.kind === 'drums') drums = true;
   }
-  await Promise.all([...sets].map(loadSampleSet));
+  await Promise.all([...[...sets].map(loadSampleSet), drums ? loadDrumSamples() : null]);
 }
 
 /** True when the sound needs no samples, or its samples are decoded. */
 export function soundReady(soundId: string): boolean {
   const s = getSound(soundId);
+  if (s.kind === 'drums') return drumSamplesReady();
   return s.kind !== 'sampler' || !s.samples || ready.has(s.samples);
 }
 
@@ -139,7 +143,7 @@ export const SOUND_PARAMS: PluginParam[] = [
 /** Which Advanced settings a kind of sound supports. */
 export function soundParamsFor(sound: SoundDef): PluginParam[] {
   const ids =
-    sound.kind === 'drums' ? ['brightness', 'volume']
+    sound.kind === 'drums' || sound.kind === 'fx' ? ['brightness', 'volume']
     : sound.kind === 'sampler' ? ['attack', 'release', 'brightness', 'volume']
     : sound.kind === 'pluck' ? ['brightness', 'volume']
     : ['attack', 'decay', 'sustain', 'release', 'brightness', 'detune', 'volume'];
@@ -208,7 +212,8 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
   };
 
   if (sound.kind === 'drums') {
-    const kit = createDrumKit(sound.options as Partial<DrumKitOptions>, tone);
+    const kit = createDrumKit(sound.options as DrumKitOptions, tone);
+    kit.setMix(user);
     applyCommon();
     return {
       trigger: (m, _d, t, vel) => kit.hit(m, t, vel),
@@ -217,6 +222,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
       glide: (from, _to, t, _d, _a, _g, vel) => kit.hit(from, t, vel),
       setParams: (u) => {
         user = u;
+        kit.setMix(u);
         applyCommon();
       },
       setPalette: (p) => {
@@ -226,6 +232,31 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
       releaseAll: () => undefined,
       dispose: () => {
         kit.dispose();
+        disposeChain();
+      },
+    };
+  }
+
+  if (sound.kind === 'fx') {
+    // One note = one effect; its length is the effect's length.
+    const fx = createFx((sound.options?.type ?? 'riser') as FxType, tone);
+    applyCommon();
+    return {
+      trigger: (m, d, t, vel) => fx.play(m, d, t, vel),
+      attack: (m, t, vel) => fx.play(m, 2, t, vel), // a key press plays two seconds
+      release: () => undefined,
+      glide: (from, _to, t, d, _a, _g, vel) => fx.play(from, d, t, vel),
+      setParams: (u) => {
+        user = u;
+        applyCommon();
+      },
+      setPalette: (p) => {
+        pal = p;
+        applyCommon();
+      },
+      releaseAll: () => fx.stopAll(),
+      dispose: () => {
+        fx.dispose();
         disposeChain();
       },
     };

@@ -64,6 +64,7 @@ export interface Audition {
 }
 
 const patternBus = (trackId: string, patternId: string) => `${trackId}>${patternId}`;
+const clipBus = (trackId: string, clipId: string) => `${trackId}>c:${clipId}`;
 
 function buildSchedule(project: Project, mode: PlayMode, audition: Audition | null = null): BuiltSchedule {
   const secPerBeat = 60 / project.tempo;
@@ -100,8 +101,11 @@ function buildSchedule(project: Project, mode: PlayMode, audition: Audition | nu
       // Extra effects saved with the clip in Studio get their own chain in front of the row's.
       const own = pattern.plugins?.length ? patternBus(track.id, pattern.id) : null;
       if (own && !buses.has(own)) buses.set(own, { slots: pattern.plugins!, to: track.id });
-      const key = `${track.id}|${pattern.presetId}|${pattern.soundParams || own ? pattern.id : ''}|${clip.effects ? clip.id : 'row'}`;
-      if (!groups.has(key)) groups.set(key, { presetId: pattern.presetId, params: pattern.soundParams, effects, bus: own ?? track.id });
+      // Extra effects dropped on this one clip: their own chain, in front of the pattern's and the row's.
+      const clipOwn = clip.plugins?.length ? clipBus(track.id, clip.id) : null;
+      if (clipOwn) buses.set(clipOwn, { slots: clip.plugins!, to: own ?? track.id });
+      const key = `${track.id}|${pattern.presetId}|${pattern.soundParams || own ? pattern.id : ''}|${clip.effects || clipOwn ? clip.id : 'row'}`;
+      if (!groups.has(key)) groups.set(key, { presetId: pattern.presetId, params: pattern.soundParams, effects, bus: clipOwn ?? own ?? track.id });
       scheduleClip(clip, pattern, track, trackClips, patterns, key, secPerBeat, notes);
     }
   }
@@ -401,6 +405,7 @@ class Engine {
     }
     for (const track of project.tracks)
       for (const pattern of project.patterns) this.buses.get(patternBus(track.id, pattern.id))?.update(pattern.plugins ?? []);
+    for (const clip of project.clips) this.buses.get(clipBus(clip.trackId, clip.id))?.update(clip.plugins ?? []);
   }
 
   get positionBeats(): number {

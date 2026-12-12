@@ -5,7 +5,7 @@ import { Button } from '../../components/Button';
 import { MacroSlider } from '../../components/MacroSlider';
 import { PitchGroup } from '../../components/PitchGroup';
 import { toast } from '../../components/Toast';
-import { t } from '../../i18n';
+import { t, type TextKey } from '../../i18n';
 import { engine, trackPlays } from '../../audio/engine';
 import { getSound, isDrumSound } from '../../audio/instruments';
 import { soundName } from '../../i18n/names';
@@ -17,7 +17,10 @@ import { IconButton } from '../../components/IconButton';
 import { icon as iconSvg } from '../../components/icons';
 import { ClipView } from './Clip';
 import { TrackView, TRACK_COLORS, trackName } from './Track';
-import { PluginSlots } from '../../components/PluginSlots';
+import { PluginSlots, DRAG_PLUGIN, addPluginSlot } from '../../components/PluginSlots';
+import { getPlugin, listPlugins } from '../../audio/plugins/registry';
+import { CORE_CHAIN } from '../../audio/plugins/builtin';
+import type { PluginSlot } from '../../audio/plugins/types';
 
 const MIN_ROWS = 2;
 const DRAG_THRESHOLD = 4;
@@ -264,6 +267,47 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     return h('div', { class: 'clips' }, rows);
   }
 
+  /** Lets an effect from the effects strip be dropped on a row name or a clip. */
+  function acceptEffect(el: HTMLElement, slots: () => PluginSlot[], targetName: string, select: () => void) {
+    el.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes(DRAG_PLUGIN)) return;
+      e.preventDefault();
+      el.classList.add('is-drop');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('is-drop'));
+    el.addEventListener('drop', (e) => {
+      el.classList.remove('is-drop');
+      const id = e.dataTransfer?.getData(DRAG_PLUGIN);
+      const plugin = id ? getPlugin(id) : undefined;
+      if (!plugin) return;
+      e.preventDefault();
+      store.update(() => addPluginSlot(slots(), plugin.id));
+      toast(t('toast.effectAdded', { fx: t(`plugin.${plugin.name}` as TextKey), target: targetName }));
+      select();
+    });
+  }
+
+  /** Effects you can drag onto rows and clips (desktop); the settings panels also have "Add effect". */
+  function effectsStrip(): HTMLElement {
+    const core = new Set(CORE_CHAIN.map((p) => p.id));
+    return h(
+      'div',
+      { class: 'fx-strip' },
+      h('span', { class: 'sound__label' }, t('arrange.effectsStrip')),
+      listPlugins('effect')
+        .filter((p) => !core.has(p.id))
+        .map((p) => {
+          const chip = h('span', { class: 'chip fx-chip', draggable: 'true', title: t('arrange.effectsHint') }, h('span', { html: iconSvg(p.icon ?? 'sliders') }), t(`plugin.${p.name}` as TextKey));
+          chip.addEventListener('dragstart', (e) => {
+            e.dataTransfer?.setData(DRAG_PLUGIN, p.id);
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+          });
+          return chip;
+        }),
+      h('span', { class: 'hint' }, t('arrange.effectsHint')),
+    );
+  }
+
   function renderLibrary() {
     const patterns = project().patterns;
     const items = patterns.map((pattern) => {
@@ -288,6 +332,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         manageBtn,
       ),
       !patterns.length ? h('p', { class: 'hint' }, t('arrange.libraryEmpty')) : managing ? managerList() : h('div', { class: 'library__list' }, items),
+      effectsStrip(),
     );
   }
 
@@ -310,11 +355,11 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
             startDrag(e, { kind: 'clip', clipId: clip.id }, pattern.name, color, () => store.setUi({ selection: { type: 'clip', id: clip.id } })),
           );
           view.addEventListener('dblclick', () => editNotes(clip.patternId));
+          acceptEffect(view, () => (clip.plugins ??= []), pattern.name, () => store.setUi({ selection: { type: 'clip', id: clip.id } }));
           return view;
         })
         .filter((v): v is HTMLElement => !!v);
-      grid.append(
-        ...TrackView({
+      const views = TrackView({
           track,
           index,
           bars,
@@ -324,8 +369,9 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           onToggleMute: () => store.update(() => (track.muted = !track.muted)),
           onToggleSolo: () => store.update(() => (track.solo = !track.solo)),
           silent: !trackPlays(track, project().tracks.some((tr) => tr.solo)),
-        }),
-      );
+        });
+      acceptEffect(views[0], () => (track.plugins ??= []), trackName(track, index), () => store.setUi({ selection: { type: 'track', id: track.id } }));
+      grid.append(...views);
     });
     if (project().tracks.length < MAX_ROWS)
       grid.append(
@@ -427,6 +473,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           h('div', { class: 'stack' }, volume),
         ),
         h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.effectsForClip')), fxToggle, ...fx),
+        PluginSlots((clip.plugins ??= []), (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'plugins.titleClip'),
       ],
       {
         class: 'panel--settings',

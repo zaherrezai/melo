@@ -1,4 +1,5 @@
 import type { Effects } from './Effects';
+import type { PluginSlot } from '../audio/plugins/types';
 
 export type SlideMode = 'off' | 'in' | 'out';
 
@@ -17,5 +18,6 @@ export interface Clip {
   transpose: number; // semitones (higher / lower, in steps of one octave)
   slide: Slide;
   effects?: Effects; // undefined = same as row
+  plugins?: PluginSlot[]; // extra effects for this one clip (dropped on it in Arrange)
   volume?: number; // dB, -24..+6 (undefined = 0); scales how hard the notes are played
 }

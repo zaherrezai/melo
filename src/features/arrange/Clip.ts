@@ -33,7 +33,7 @@ export function ClipView(p: ClipViewProps): HTMLElement {
   const bars = c?.length ?? p.pattern.bars;
   const marks = h('span', { class: 'clip__marks' });
   if (c && c.slide.mode !== 'off') marks.append(h('span', { class: 'clip__mark', title: t('arrange.hasSlide'), html: icon('slide') }));
-  if (c?.effects) marks.append(h('span', { class: 'clip__dot', title: t('arrange.hasEffects') }));
+  if (c?.effects || c?.plugins?.length) marks.append(h('span', { class: 'clip__dot', title: t('arrange.hasEffects') }));
   const shift = c?.transpose ?? 0;
   return h(
     'div',

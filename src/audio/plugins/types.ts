@@ -41,6 +41,8 @@ export interface MeloPlugin {
   params: PluginParam[];
   /** The one simple slider shown without "Advanced": which param it moves and its two plain words. */
   simple?: { param: string; low: string; high: string };
+  /** The two params moved by the effect's square (XY pad): x left→right, y bottom→top. */
+  xy?: { x: string; y: string };
   /** Called in whatever audio context is current (live or offline rendering). Must be synchronous: wrap async loading inside. */
   create(): PluginInstance;
 }
