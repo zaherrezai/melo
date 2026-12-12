@@ -101,3 +101,11 @@ void Promise.race([initPacks(), new Promise((r) => setTimeout(r, 1500))]).finall
   if (!notice) void engine.preload();
   startDone();
 });
+
+// Installable app (PWA): register the service worker on HTTPS (or localhost), never inside a frame
+// such as the Claude artifact viewer, where it is not allowed and not needed.
+if ('serviceWorker' in navigator && window.top === window.self && (location.protocol === 'https:' || location.hostname === 'localhost') && !import.meta.env.DEV) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+  });
+}

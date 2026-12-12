@@ -311,3 +311,5 @@ VST/AU plugins cannot run in a browser at all.
 - Bass settings in SOUND_PARAMS: subLevel/subOctave (sine sub voices pool, lazy), punch (sub pitch drop), drive (DriveStage after volume), lowBoost (lowshelf 90 Hz); output chain volume -> [drive] -> [lowShelf] -> [chorus] rebuilt by rewire(). New sounds bass808, hardReese, growlBass; kit drumsHard; kick variants hardEdm, heavy808, dirty808; membrane drive now DriveStage.
 - Studio bottom "audition" bar: repeats one note (most used pitch of the clip) or the picked drum (listen source hit).
 - Layout: effects row full width, then Synth and Extra effects side by side; row volume slider kept inside the header.
+
+- PWA: public/manifest.webmanifest, public/sw.js (network-first pages, cache-first assets, offline after first visit), icons in public/icons, registered in main.ts only top-level on HTTPS/localhost (not in the artifact frame). .github/workflows/pages.yml deploys dist to GitHub Pages on push to master/main.
