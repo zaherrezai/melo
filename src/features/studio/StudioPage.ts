@@ -1249,6 +1249,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       SoundShaper({
         effects: laneFx ?? d.effects,
         plugins: laneFx ? undefined : d.plugins,
+        drums: !!laneFx,
         onChange: (structural) => store.update(() => undefined, structural ? 'project' : 'sound'),
         top: [
           drumLane ? h('p', { class: 'shaper__target' }, t('drums.shaping', { drum: t(`drum.${drumLane.id}` as TextKey) })) : null,

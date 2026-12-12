@@ -298,3 +298,7 @@ VST/AU plugins cannot run in a browser at all.
 - Arrange paste: Ctrl+V pastes at the cell under the mouse (row + bar) when the mouse is over a lane, else at the playhead; a dashed `.arrange__paste-mark` shows where; right-click on empty lane space → "Paste here".
 
 - Demo song "First Light" (src/demo/demoSong.ts, lazy-loaded): Settings → Demo song; the user's own project is kept in localStorage melo.project.beforeDemo until "Back to my song". WAV + project JSON in /mnt/project-files/melo/demo/.
+
+## Sound Studio layout (user design SoundStudio-SideBySide.html, Dec 12 2026)
+- SoundShaper = pad cards (PaletteControls: XYPad + "50 · 50" readout + "More" mini upright sliders = SoundPalette.fine overrides: attack/decay/sustain/release, brightDb/smoothHz/buzz, vibratoHz/vibratoDepth; untouched = auto, double-click = back to auto) + EffectColumns (Tone, Grit, Echo, Space as upright level sliders; "More" opens the plugin params beside it, stored in effects.advanced). VSlider/MoreToggle in components/VSlider.ts (open state remembered). Drum lanes hide Shape "More" (not applied to drums).
+- Not built from that design yet: Width, Filter (envelope sweep) and Glide columns; Colour harmonics/noise/metal/FM and Movement pulse.

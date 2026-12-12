@@ -13,7 +13,7 @@ export interface AdvancedSection {
 
 const openPanels = new Set<string>();
 
-function format(v: number, unit?: string): string {
+export function format(v: number, unit?: string): string {
   if (unit === '%') return `${Math.round(v * 100)}%`;
   if (unit === 'Hz') return v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : `${v < 10 ? v.toFixed(2) : Math.round(v)} Hz`;
   if (unit === 's') return v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(2)} s`;
