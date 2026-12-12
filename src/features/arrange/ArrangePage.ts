@@ -1,4 +1,4 @@
-import { h, token } from '../../components/dom';
+import { h } from '../../components/dom';
 import { Toolbar, type ToolbarGroupDef } from '../../components/Toolbar';
 import { Panel } from '../../components/Panel';
 import { Button } from '../../components/Button';
@@ -11,7 +11,8 @@ import { getSound, isDrumSound } from '../../audio/instruments';
 import { soundName } from '../../i18n/names';
 import presets from '../../audio/presets.json';
 import { store, newPattern, newTrack, placeWithStudioEffects } from '../../state/store';
-import { BEATS_PER_BAR, DEFAULT_SONG_BARS, MAX_ROWS, MAX_SONG_BARS, defaultEffects, uid, type Clip, type SlideMode, type TrackKind } from '../../models';
+import { BEATS_PER_BAR, DEFAULT_SONG_BARS, MAX_ROWS, MAX_SONG_BARS, REGION_TYPES, defaultEffects, uid, type Clip, type EffectRegion, type RegionType, type SlideMode, type TrackKind } from '../../models';
+import { RegionLane, DRAG_REGION, findRegion, regionName } from './RegionLane';
 import { SoundShaper } from '../../components/SoundShaper';
 import { IconButton } from '../../components/IconButton';
 import { icon as iconSvg } from '../../components/icons';
@@ -28,6 +29,11 @@ const PITCH_LIMIT = 24;
 
 type DragSource = { kind: 'library'; patternId: string } | { kind: 'clip'; clipId: string };
 
+const ZOOM_MIN = 20;
+const ZOOM_MAX = 180;
+/** Copied clips or effect regions (kept while switching pages). */
+let clipboard: { clips: Clip[]; regions: { trackId: string; region: EffectRegion }[] } = { clips: [], regions: [] };
+
 export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   const toolbarHost = h('div', { class: 'page__bar' });
   const libraryHost = h('div', { class: 'library' });
@@ -36,6 +42,14 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   let playheadEl: HTMLElement | null = null;
 
   const project = () => store.project;
+  // View settings: zoom (px per bar), snap for effect regions and the playhead, and the drawing effect.
+  let barW = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(localStorage.getItem('melo.arrangeZoom')) || 56));
+  let snapOn = localStorage.getItem('melo.arrangeSnap') !== 'off';
+  const snapBeats = () => (snapOn ? 1 : 0.25);
+  let brush: RegionType = (REGION_TYPES as string[]).includes(localStorage.getItem('melo.regionBrush') ?? '') ? (localStorage.getItem('melo.regionBrush') as RegionType) : 'filterClose';
+  /** Clips picked together (Shift/Ctrl+click or a box drawn on empty rows). */
+  const picked = new Set<string>();
+  const pickedClips = () => project().clips.filter((c) => picked.has(c.id));
   const selectedClip = (): Clip | undefined => {
     const s = store.ui.selection;
     return s?.type === 'clip' ? project().clips.find((c) => c.id === s.id) : undefined;
@@ -46,6 +60,10 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   // ---- placement helpers ----
   function fits(trackId: string, start: number, length: number, ignoreId?: string): boolean {
     return !project().clips.some((c) => c.trackId === trackId && c.id !== ignoreId && start < c.start + c.length && c.start < start + length);
+  }
+
+  function fitsIgnoring(trackId: string, start: number, length: number, ignore: Set<string>): boolean {
+    return !project().clips.some((c) => c.trackId === trackId && !ignore.has(c.id) && start < c.start + c.length && c.start < start + length);
   }
 
   /** Nearest free start at or after the wanted bar. */
@@ -67,11 +85,138 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   function moveClip(clipId: string, trackId: string, bar: number) {
     const clip = project().clips.find((c) => c.id === clipId);
     if (!clip) return;
+    if (picked.has(clipId) && picked.size > 1) return moveGroup(clip, trackId, bar);
     if (!fits(trackId, bar, clip.length, clip.id)) return toast(t('toast.noSpace'), 'error');
     store.update(() => {
       clip.trackId = trackId;
       clip.start = Math.max(0, bar);
     });
+  }
+
+  /** Moves all picked clips together, by the same number of bars and rows as the one dragged. */
+  function moveGroup(anchor: Clip, trackId: string, bar: number) {
+    const tracks = project().tracks;
+    const dBar = bar - anchor.start;
+    const dRow = tracks.findIndex((tr) => tr.id === trackId) - tracks.findIndex((tr) => tr.id === anchor.trackId);
+    const moves = pickedClips().map((c) => ({ c, track: tracks[tracks.findIndex((tr) => tr.id === c.trackId) + dRow], start: c.start + dBar }));
+    if (moves.some((m) => !m.track || m.start < 0 || !fitsIgnoring(m.track.id, m.start, m.c.length, picked))) return toast(t('toast.noSpace'), 'error');
+    store.update(() =>
+      moves.forEach((m) => {
+        m.c.trackId = m.track.id;
+        m.c.start = m.start;
+      }),
+    );
+  }
+
+  // ---- copy / cut / paste / duplicate ----
+  const playheadBar = () => Math.floor(engine.positionBeats / BEATS_PER_BAR);
+
+  function copy(): boolean {
+    const sel = store.ui.selection;
+    if (sel?.type === 'region') {
+      const f = findRegion(sel.id);
+      if (!f) return false;
+      clipboard = { clips: [], regions: [{ trackId: f.track.id, region: structuredClone(f.region) }] };
+    } else {
+      const clips = pickedClips();
+      if (!clips.length) return false;
+      clipboard = { clips: structuredClone(clips), regions: [] };
+    }
+    toast(t('toast.copied'));
+    return true;
+  }
+
+  function cut() {
+    if (copy()) deleteSelected();
+  }
+
+  /** Pastes at a bar (default: where the playhead is), on the same rows as the copies came from. */
+  function paste(atBar = playheadBar()) {
+    const tracks = project().tracks;
+    const trackOf = (id: string) => tracks.find((tr) => tr.id === id) ?? tracks[0];
+    if (clipboard.regions.length) {
+      const { trackId, region } = clipboard.regions[0];
+      const copy: EffectRegion = { ...region, id: uid('r'), start: atBar * BEATS_PER_BAR };
+      const track = trackOf(trackId);
+      store.update(() => (track.regions ??= []).push(copy));
+      store.setUi({ selection: { type: 'region', id: copy.id } });
+      return;
+    }
+    if (!clipboard.clips.length) return;
+    const first = Math.min(...clipboard.clips.map((c) => c.start));
+    const made: Clip[] = [];
+    store.update((p) => {
+      for (const c of clipboard.clips) {
+        const track = trackOf(c.trackId);
+        const start = freeStart(track.id, atBar + c.start - first, c.length);
+        if (start === null) continue;
+        const clip: Clip = { ...structuredClone(c), id: uid('c'), trackId: track.id, start };
+        p.clips.push(clip);
+        made.push(clip);
+      }
+    });
+    if (!made.length) return toast(t('toast.noSpace'), 'error');
+    picked.clear();
+    made.forEach((c) => picked.add(c.id));
+    store.setUi({ selection: { type: 'clip', id: made[0].id } });
+  }
+
+  /** A copy right after the picked clips (or the selected effect region). */
+  function duplicate() {
+    const sel = store.ui.selection;
+    if (sel?.type === 'region') {
+      const f = findRegion(sel.id);
+      if (!f) return;
+      const copy: EffectRegion = { ...f.region, id: uid('r'), start: f.region.start + f.region.length };
+      store.update(() => f.track.regions!.push(copy));
+      store.setUi({ selection: { type: 'region', id: copy.id } });
+      return;
+    }
+    const clips = pickedClips();
+    if (!clips.length) return;
+    const saved = clipboard;
+    clipboard = { clips: structuredClone(clips), regions: [] };
+    paste(Math.max(...clips.map((c) => c.start + c.length)));
+    clipboard = saved;
+  }
+
+  function deleteSelected() {
+    const sel = store.ui.selection;
+    if (sel?.type === 'region') {
+      const f = findRegion(sel.id);
+      if (f) store.update(() => (f.track.regions = f.track.regions!.filter((r) => r.id !== sel.id)));
+      store.setUi({ selection: null });
+      return;
+    }
+    if (!picked.size) return;
+    store.update((p) => (p.clips = p.clips.filter((c) => !picked.has(c.id))));
+    picked.clear();
+    store.setUi({ selection: null });
+  }
+
+  function selectAll() {
+    picked.clear();
+    project().clips.forEach((c) => picked.add(c.id));
+    const first = project().clips[0];
+    store.setUi({ selection: first ? { type: 'clip', id: first.id } : null });
+    renderAll();
+  }
+
+  /** Moves the picked clips left or right by one bar. */
+  function nudge(dir: -1 | 1) {
+    const clips = pickedClips();
+    if (!clips.length || clips.some((c) => c.start + dir < 0 || !fitsIgnoring(c.trackId, c.start + dir, c.length, picked))) return;
+    store.update(() => clips.forEach((c) => (c.start += dir)));
+  }
+
+  function setZoom(next: number) {
+    const old = barW;
+    barW = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next)));
+    localStorage.setItem('melo.arrangeZoom', String(barW));
+    const centre = canvasHost.scrollLeft + canvasHost.clientWidth / 2;
+    renderCanvas();
+    renderToolbar();
+    canvasHost.scrollLeft = Math.max(0, (centre * barW) / old - canvasHost.clientWidth / 2);
   }
 
   function repeat(times: number) {
@@ -97,12 +242,6 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     store.update(() => (clip.transpose = next));
   }
 
-  function deleteClip() {
-    const clip = selectedClip();
-    if (!clip) return;
-    store.update((p) => (p.clips = p.clips.filter((c) => c.id !== clip.id)));
-    store.setUi({ selection: null });
-  }
 
   function editNotes(patternId: string) {
     const pattern = project().patterns.find((p) => p.id === patternId);
@@ -126,7 +265,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   }
 
   // ---- pointer drag & drop (works with mouse and touch) ----
-  function startDrag(e: PointerEvent, source: DragSource, label: string, color: string, onClick?: () => void) {
+  function startDrag(e: PointerEvent, source: DragSource, label: string, color: string, onClick?: (ev: PointerEvent) => void) {
     if (e.button !== 0) return;
     const startX = e.clientX;
     const startY = e.clientY;
@@ -156,14 +295,14 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       target.removeEventListener('pointercancel', up);
       document.querySelectorAll('.track__lane.is-drop').forEach((l) => l.classList.remove('is-drop'));
       if (!ghost) {
-        onClick?.();
+        onClick?.(ev);
         return;
       }
       ghost.remove();
       if (ev.type === 'pointercancel') return;
       const lane = laneAt(ev.clientX, ev.clientY);
       if (!lane) return;
-      const bar = Math.floor((ev.clientX - lane.getBoundingClientRect().left) / token('--arrange-bar-width'));
+      const bar = Math.floor((ev.clientX - lane.getBoundingClientRect().left) / barW);
       const trackId = lane.dataset.track!;
       if (source.kind === 'library') placeFromLibrary(source.patternId, trackId, bar);
       else moveClip(source.clipId, trackId, bar);
@@ -176,6 +315,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   // ---- rendering ----
   function renderToolbar() {
     const clip = selectedClip();
+    const something = picked.size > 0 || store.ui.selection?.type === 'region';
     const groups: ToolbarGroupDef[] = [
       { id: 'rows', items: [{ id: 'addRow', icon: 'plus', label: t('arrange.addRow'), showLabel: true, onClick: addRow, disabled: project().tracks.length >= MAX_ROWS }] },
       { id: 'length', low: true, content: [songLengthInput()] },
@@ -190,9 +330,37 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       {
         id: 'clip',
         low: true,
+        items: [{ id: 'edit', icon: 'pencil', label: t('arrange.editNotes'), onClick: () => clip && editNotes(clip.patternId), disabled: !clip }],
+      },
+      {
+        id: 'editing',
         items: [
-          { id: 'edit', icon: 'pencil', label: t('arrange.editNotes'), onClick: () => clip && editNotes(clip.patternId), disabled: !clip },
-          { id: 'delete', icon: 'trash', label: t('arrange.deleteClip'), onClick: deleteClip, disabled: !clip },
+          { id: 'copy', icon: 'copy', label: t('arrange.copy'), onClick: copy, disabled: !something },
+          { id: 'cut', icon: 'cut', label: t('arrange.cut'), onClick: cut, disabled: !something },
+          { id: 'paste', icon: 'paste', label: t('arrange.paste'), onClick: () => paste(), disabled: !clipboard.clips.length && !clipboard.regions.length },
+          { id: 'duplicate', icon: 'duplicate', label: t('arrange.duplicate'), onClick: duplicate, disabled: !something },
+          { id: 'selectAll', icon: 'selectAll', label: t('arrange.selectAll'), onClick: selectAll, disabled: !project().clips.length },
+          { id: 'delete', icon: 'trash', label: t('arrange.deleteSelected'), onClick: deleteSelected, disabled: !something },
+        ],
+      },
+      {
+        id: 'view',
+        low: true,
+        items: [
+          { id: 'zoomOut', icon: 'zoomOut', label: t('arrange.zoomOut'), onClick: () => setZoom(barW / 1.25), disabled: barW <= ZOOM_MIN },
+          { id: 'zoomIn', icon: 'zoomIn', label: t('arrange.zoomIn'), onClick: () => setZoom(barW * 1.25), disabled: barW >= ZOOM_MAX },
+          {
+            id: 'snap',
+            icon: 'magnet',
+            label: snapOn ? t('arrange.snapOn') : t('arrange.snapOff'),
+            active: snapOn,
+            onClick: () => {
+              snapOn = !snapOn;
+              localStorage.setItem('melo.arrangeSnap', snapOn ? 'on' : 'off');
+              renderToolbar();
+              renderCanvas();
+            },
+          },
         ],
       },
     ];
@@ -308,6 +476,40 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     );
   }
 
+  /** Effects over a stretch of time: pick one, then draw on the strip under a row (or drag the chip onto a row). */
+  function timeEffectsStrip(): HTMLElement {
+    return h(
+      'div',
+      { class: 'fx-strip' },
+      h('span', { class: 'sound__label' }, t('arrange.timeEffects')),
+      REGION_TYPES.map((type) => {
+        const chip = h(
+          'button',
+          {
+            type: 'button',
+            class: `chip fx-chip region-chip region--${type}${type === brush ? ' is-active' : ''}`,
+            draggable: 'true',
+            'aria-pressed': String(type === brush),
+            title: t('arrange.timeEffectsHint'),
+            onClick: () => {
+              brush = type;
+              localStorage.setItem('melo.regionBrush', type);
+              renderLibrary();
+            },
+          },
+          h('span', { class: 'region-chip__swatch' }),
+          regionName(type),
+        );
+        chip.addEventListener('dragstart', (e) => {
+          e.dataTransfer?.setData(DRAG_REGION, type);
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+        });
+        return chip;
+      }),
+      h('span', { class: 'hint' }, t('arrange.timeEffectsHint')),
+    );
+  }
+
   function renderLibrary() {
     const patterns = project().patterns;
     const items = patterns.map((pattern) => {
@@ -333,15 +535,139 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       ),
       !patterns.length ? h('p', { class: 'hint' }, t('arrange.libraryEmpty')) : managing ? managerList() : h('div', { class: 'library__list' }, items),
       effectsStrip(),
+      timeEffectsStrip(),
     );
+  }
+
+  const beatAtX = (grid: HTMLElement, clientX: number) => (clientX - grid.getBoundingClientRect().left - grid.querySelector<HTMLElement>('.ruler__corner')!.offsetWidth) / barW * BEATS_PER_BAR;
+
+  /** The ruler: click to move the playhead there; drag to mark a part of the song to repeat. */
+  function rulerHit(bars: number): HTMLElement {
+    const hit = h('div', { class: 'arrange__ruler-hit', style: `width: ${bars * barW}px`, title: t('arrange.rulerHint') });
+    hit.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const grid = hit.parentElement!;
+      hit.setPointerCapture(e.pointerId);
+      const b0 = Math.max(0, beatAtX(grid, e.clientX));
+      let dragging = false;
+      const ghost = h('div', { class: 'arrange__loop is-ghost' });
+      const span = (x: number) => {
+        const b1 = Math.max(0, beatAtX(grid, x));
+        const start = Math.floor(Math.min(b0, b1) / BEATS_PER_BAR) * BEATS_PER_BAR;
+        const end = Math.ceil(Math.max(b0, b1) / BEATS_PER_BAR) * BEATS_PER_BAR;
+        return { start, end: Math.max(end, start + BEATS_PER_BAR) };
+      };
+      const move = (ev: PointerEvent) => {
+        if (!dragging && Math.abs(ev.clientX - e.clientX) < DRAG_THRESHOLD * 2) return;
+        if (!dragging) grid.append(ghost);
+        dragging = true;
+        const sp = span(ev.clientX);
+        ghost.style.left = `calc(var(--arrange-header-width) + ${(sp.start / BEATS_PER_BAR) * barW}px)`;
+        ghost.style.width = `${((sp.end - sp.start) / BEATS_PER_BAR) * barW}px`;
+      };
+      const up = (ev: PointerEvent) => {
+        hit.removeEventListener('pointermove', move);
+        ghost.remove();
+        if (!dragging) {
+          const q = snapBeats();
+          engine.seek(Math.round(b0 / q) * q);
+          return;
+        }
+        const sp = span(ev.clientX);
+        store.update((p) => {
+          p.songLoop = sp;
+          p.loop = true;
+        });
+        toast(t('toast.loopPart', { from: sp.start / BEATS_PER_BAR + 1, to: sp.end / BEATS_PER_BAR }));
+      };
+      hit.addEventListener('pointermove', move);
+      hit.addEventListener('pointerup', up, { once: true });
+    });
+    return hit;
+  }
+
+  /** The marked part of the song that repeats, with a button to remove it. */
+  function loopMark(): HTMLElement | string {
+    const l = project().songLoop;
+    if (!l) return '';
+    return h(
+      'div',
+      { class: 'arrange__loop', style: `left: calc(var(--arrange-header-width) + ${(l.start / BEATS_PER_BAR) * barW}px); width: ${((l.end - l.start) / BEATS_PER_BAR) * barW}px` },
+      h('button', { type: 'button', class: 'arrange__loop-clear', title: t('arrange.loopClear'), 'aria-label': t('arrange.loopClear'), onClick: () => store.update((p) => (p.songLoop = null)) }, '×'),
+    );
+  }
+
+  /** The handle on top of the playhead: drag it to move through the song. */
+  function playheadGrip(): HTMLElement {
+    const grip = h('div', { class: 'arrange__playhead-grip', title: t('arrange.playheadHint') });
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      grip.setPointerCapture(e.pointerId);
+      const grid = grip.closest<HTMLElement>('.arrange__grid')!;
+      const move = (ev: PointerEvent) => {
+        const q = snapBeats();
+        engine.seek(Math.max(0, Math.round(beatAtX(grid, ev.clientX) / q) * q));
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', () => grip.removeEventListener('pointermove', move), { once: true });
+    });
+    return grip;
+  }
+
+  /** Press on an empty part of the rows and drag: picks every clip the box touches. A click there clears the picks. */
+  function boxSelect(e: PointerEvent) {
+    const lane = e.target as HTMLElement;
+    if (e.button !== 0 || !lane.classList.contains('track__lane')) return;
+    const grid = e.currentTarget as HTMLElement;
+    const g = grid.getBoundingClientRect();
+    const x0 = e.clientX - g.left;
+    const y0 = e.clientY - g.top;
+    const box = h('div', { class: 'arrange__box' });
+    let dragging = false;
+    lane.setPointerCapture(e.pointerId);
+    const rect = (ev: PointerEvent) => {
+      const x1 = ev.clientX - g.left;
+      const y1 = ev.clientY - g.top;
+      return { left: Math.min(x0, x1), top: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
+    };
+    const move = (ev: PointerEvent) => {
+      if (!dragging && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < DRAG_THRESHOLD) return;
+      if (!dragging) grid.append(box);
+      dragging = true;
+      const r = rect(ev);
+      Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    };
+    const up = (ev: PointerEvent) => {
+      lane.removeEventListener('pointermove', move);
+      box.remove();
+      if (!ev.shiftKey && !ev.ctrlKey && !ev.metaKey) picked.clear();
+      if (dragging) {
+        const r = rect(ev);
+        grid.querySelectorAll<HTMLElement>('.clip[data-clip]').forEach((el) => {
+          const c = el.getBoundingClientRect();
+          const cx = c.left - g.left;
+          const cy = c.top - g.top;
+          if (cx < r.left + r.width && cx + c.width > r.left && cy < r.top + r.height && cy + c.height > r.top) picked.add(el.dataset.clip!);
+        });
+      }
+      const first = [...picked][0];
+      store.setUi({ selection: first ? { type: 'clip', id: first } : null });
+      renderAll();
+    };
+    lane.addEventListener('pointermove', move);
+    lane.addEventListener('pointerup', up, { once: true });
   }
 
   function renderCanvas() {
     const bars = songBars();
     const sel = store.ui.selection;
+    canvasHost.style.setProperty('--arrange-bar-width', `${barW}px`);
     const grid = h('div', { class: 'arrange__grid', style: `grid-template-columns: var(--arrange-header-width) repeat(${bars}, var(--arrange-bar-width));` });
     grid.append(h('div', { class: 'ruler__corner' }));
-    for (let b = 0; b < bars; b++) grid.append(h('div', { class: `ruler__bar${b % 4 === 0 ? ' ruler__bar--major' : ''}` }, String(b + 1)));
+    const labelEvery = barW < 32 ? 4 : barW < 44 ? 2 : 1;
+    for (let b = 0; b < bars; b++) grid.append(h('div', { class: `ruler__bar${b % 4 === 0 ? ' ruler__bar--major' : ''}` }, b % labelEvery === 0 ? String(b + 1) : ''));
+    grid.append(rulerHit(bars));
 
     project().tracks.forEach((track, index) => {
       const color = TRACK_COLORS[track.kind];
@@ -350,9 +676,22 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         .map((clip) => {
           const pattern = project().patterns.find((p) => p.id === clip.patternId);
           if (!pattern) return null;
-          const view = ClipView({ name: pattern.name, color, pattern, clip, selected: sel?.type === 'clip' && sel.id === clip.id });
+          const view = ClipView({ name: pattern.name, color, pattern, clip, selected: picked.has(clip.id) });
           view.addEventListener('pointerdown', (e) =>
-            startDrag(e, { kind: 'clip', clipId: clip.id }, pattern.name, color, () => store.setUi({ selection: { type: 'clip', id: clip.id } })),
+            startDrag(e, { kind: 'clip', clipId: clip.id }, pattern.name, color, (ev) => {
+              if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
+                // Add to (or take out of) the picked clips.
+                if (picked.has(clip.id)) picked.delete(clip.id);
+                else picked.add(clip.id);
+                const keep = picked.has(clip.id) ? clip.id : [...picked][0];
+                store.setUi({ selection: keep ? { type: 'clip', id: keep } : null });
+                renderAll();
+                return;
+              }
+              picked.clear();
+              picked.add(clip.id);
+              store.setUi({ selection: { type: 'clip', id: clip.id } });
+            }),
           );
           view.addEventListener('dblclick', () => editNotes(clip.patternId));
           acceptEffect(view, () => (clip.plugins ??= []), pattern.name, () => store.setUi({ selection: { type: 'clip', id: clip.id } }));
@@ -371,14 +710,27 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           silent: !trackPlays(track, project().tracks.some((tr) => tr.solo)),
         });
       acceptEffect(views[0], () => (track.plugins ??= []), trackName(track, index), () => store.setUi({ selection: { type: 'track', id: track.id } }));
+      RegionLane({
+        lane: views[1],
+        track,
+        barWidth: barW,
+        snap: snapBeats(),
+        selectedId: sel?.type === 'region' ? sel.id : null,
+        brush: () => brush,
+        onSelect: (id) => {
+          picked.clear();
+          store.setUi({ selection: { type: 'region', id } });
+        },
+      });
       grid.append(...views);
     });
     if (project().tracks.length < MAX_ROWS)
       grid.append(
         h('button', { type: 'button', class: 'arrange__add-row', onClick: addRow }, h('span', { html: iconSvg('plus') }), t('arrange.addRow')),
       );
-    playheadEl = h('div', { class: 'arrange__playhead', hidden: true });
-    grid.append(playheadEl);
+    playheadEl = h('div', { class: 'arrange__playhead', hidden: true }, playheadGrip());
+    grid.append(playheadEl, loopMark());
+    grid.addEventListener('pointerdown', boxSelect);
     const scroll = { left: canvasHost.scrollLeft, top: canvasHost.scrollTop };
     canvasHost.replaceChildren(grid);
     canvasHost.scrollLeft = scroll.left;
@@ -399,6 +751,13 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       const index = project().tracks.findIndex((tr) => tr.id === sel.id);
       if (index >= 0) return settingsHost.replaceChildren(rowSettings(index));
     }
+    if (sel?.type === 'region') {
+      const f = findRegion(sel.id);
+      if (f) return settingsHost.replaceChildren(regionSettings(f.region));
+    }
+    if (picked.size > 1) {
+      return settingsHost.replaceChildren(Panel(t('arrange.pickedTitle', { n: picked.size }), [h('p', { class: 'hint' }, t('arrange.pickedHint'))], { class: 'panel--settings' }));
+    }
     // Nothing selected: explain how to reach clip settings, and show the whole-song effects.
     const p = project();
     settingsHost.replaceChildren(
@@ -406,6 +765,46 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         h('p', { class: 'hint' }, t('arrange.selectHint')),
         PluginSlots((p.masterPlugins ??= []), (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'plugins.titleSong'),
       ], { class: 'panel--settings' }),
+    );
+  }
+
+  function regionSettings(r: EffectRegion): HTMLElement {
+    const bar = (beats: number) => +(beats / BEATS_PER_BAR + 1).toFixed(2);
+    const types = h(
+      'div',
+      { class: 'chip-row' },
+      REGION_TYPES.map((type) =>
+        h(
+          'button',
+          { type: 'button', class: `chip region-chip region--${type}${type === r.type ? ' is-active' : ''}`, 'aria-pressed': String(type === r.type), onClick: () => store.update(() => (r.type = type)) },
+          h('span', { class: 'region-chip__swatch' }),
+          regionName(type),
+        ),
+      ),
+    );
+    const amount = MacroSlider({
+      label: t('region.amount'),
+      low: t('region.amount.low'),
+      high: t('region.amount.high'),
+      value: r.amount,
+      onInput: (v) => (r.amount = v),
+      onChange: () => store.update(() => undefined),
+    });
+    return Panel(
+      `${t('region.title')} · ${regionName(r.type)}`,
+      [
+        h('p', { class: 'hint' }, t(`region.about.${r.type}` as TextKey)),
+        h('p', { class: 'hint' }, t('region.where', { from: bar(r.start), len: +(r.length / BEATS_PER_BAR).toFixed(2) }), ' ', t('region.howTo')),
+        types,
+        amount,
+        h(
+          'div',
+          { class: 'button-row' },
+          Button({ label: t('arrange.duplicate'), icon: 'duplicate', onClick: duplicate }),
+          Button({ label: t('region.delete'), icon: 'trash', onClick: deleteSelected }),
+        ),
+      ],
+      { class: 'panel--settings' },
     );
   }
 
@@ -544,6 +943,14 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   }
 
   function renderAll() {
+    // Keep the picked clips in step with the selection made elsewhere (and with deleted clips).
+    const sel = store.ui.selection;
+    for (const id of picked) if (!project().clips.some((c) => c.id === id)) picked.delete(id);
+    if (sel?.type === 'clip' && !picked.has(sel.id)) {
+      picked.clear();
+      picked.add(sel.id);
+    }
+    if (sel?.type !== 'clip' && picked.size === 1) picked.clear();
     renderToolbar();
     renderLibrary();
     renderCanvas();
@@ -560,10 +967,35 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
 
   const unsubPos = engine.onPosition((beat, playing) => {
     if (!playheadEl) return;
-    const show = playing && engine.playMode === 'song';
+    const show = engine.playMode === 'song' || !playing;
     playheadEl.hidden = !show;
-    if (show) playheadEl.style.transform = `translateX(${(beat / BEATS_PER_BAR) * token('--arrange-bar-width')}px)`;
+    if (show) playheadEl.style.transform = `translateX(${(beat / BEATS_PER_BAR) * barW}px)`;
   });
+
+  // Keyboard: copy / cut / paste / duplicate / select all / delete / move, Home = back to the start.
+  const onKey = (e: KeyboardEvent) => {
+    if (store.ui.tab !== 'arrange' || (e.target as HTMLElement).closest('input, select, textarea, [contenteditable]')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    const run = (fn: () => void) => {
+      e.preventDefault();
+      fn();
+    };
+    if (mod && key === 'c') run(() => void copy());
+    else if (mod && key === 'x') run(cut);
+    else if (mod && key === 'v') run(() => paste());
+    else if (mod && key === 'd') run(duplicate);
+    else if (mod && key === 'a') run(selectAll);
+    else if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) run(deleteSelected);
+    else if (!mod && e.key === 'Home') run(() => engine.backToStart());
+    else if (!mod && e.key === 'ArrowLeft' && picked.size) run(() => nudge(-1));
+    else if (!mod && e.key === 'ArrowRight' && picked.size) run(() => nudge(1));
+    else if (e.key === 'Escape') {
+      picked.clear();
+      store.setUi({ selection: null });
+    }
+  };
+  window.addEventListener('keydown', onKey);
 
   const el = h(
     'div',
@@ -578,6 +1010,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     dispose: () => {
       unsub();
       unsubPos();
+      window.removeEventListener('keydown', onKey);
     },
   };
 }

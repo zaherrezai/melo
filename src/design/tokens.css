@@ -63,7 +63,8 @@
   --roll-gutter-width: 64px;
   --roll-height: 320px;
   --roll-ruler-height: 20px;
-  --arrange-row-height: 56px;
+  --arrange-row-height: 74px;
+  --fxlane-height: 16px; /* strip of effect regions under the clips */
   --arrange-bar-width: 56px;
   --arrange-header-width: 148px;
   --preset-card-width: 96px;

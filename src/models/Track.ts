@@ -1,3 +1,4 @@
+import type { EffectRegion } from './Region';
 import type { Effects } from './Effects';
 import type { PluginSlot } from '../audio/plugins/types';
 
@@ -13,4 +14,5 @@ export interface Track {
   effects: Effects; // row sound, inherited by clips without their own effects
   plugins?: PluginSlot[]; // extra effects for the whole row, after the clips' own sound
   volume?: number; // dB, -30..+6 (undefined = 0)
+  regions?: EffectRegion[]; // effects over a stretch of time on this row
 }

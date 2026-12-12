@@ -16,4 +16,5 @@ export interface Project {
   draftSourceId: string | null; // set when the draft edits an existing pattern
   masterPlugins?: PluginSlot[]; // effects on the whole song, last in the chain
   songBars?: number; // length of the Arrange canvas (it also grows to fit the clips)
+  songLoop?: { start: number; end: number } | null; // part of the song to repeat, in beats (null = whole song)
 }

@@ -4,7 +4,7 @@ import { PROJECT_VERSION, defaultEffects, uid } from '../models';
 /** App state: the saved project plus UI-only state. Components subscribe and re-render. */
 
 export type Tab = 'studio' | 'arrange' | 'settings';
-export type Selection = { type: 'clip'; id: string } | { type: 'track'; id: string } | null;
+export type Selection = { type: 'clip'; id: string } | { type: 'track'; id: string } | { type: 'region'; id: string } | null;
 
 export interface UiState {
   tab: Tab;

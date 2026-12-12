@@ -969,7 +969,7 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 }
 .clip--library {
   width: calc(var(--arrange-bar-width) * 2.5);
-  height: var(--arrange-row-height);
+  height: 56px;
   flex-shrink: 0;
 }
 .clip__head {
@@ -1868,4 +1868,178 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 .shaper .slot__pad .pad__axes {
   display: block; /* effect squares have no corner words: say what the axes do */
   margin-top: var(--space-1);
+}
+
+/* ---------- round 9: effect regions, editing, ruler, playhead ---------- */
+.track__lane {
+  position: relative;
+  padding-bottom: calc(var(--fxlane-height) + 4px); /* room for the effect strip under the clips */
+}
+.fxlane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: var(--fxlane-height);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+  cursor: crosshair;
+  touch-action: none;
+  z-index: 1;
+}
+.fxlane:hover {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+.region {
+  --region-color: #8b7cf6;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  min-width: 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--region-color) 55%, var(--color-surface));
+  border: 1px solid var(--region-color);
+  color: var(--color-text);
+  font-size: 10px;
+  line-height: 1;
+  cursor: grab;
+  overflow: hidden;
+  user-select: none;
+}
+.region.is-selected {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  z-index: 2;
+}
+.region.is-ghost {
+  opacity: 0.7;
+  pointer-events: none;
+}
+.region.is-dragging {
+  cursor: grabbing;
+  opacity: 0.85;
+}
+.region__name {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.region__edge {
+  width: 6px;
+  align-self: stretch;
+  cursor: ew-resize;
+  background: color-mix(in srgb, var(--region-color) 80%, white);
+  opacity: 0.6;
+}
+.region--slideUp,
+.region--slideDown,
+.region--tapeStop {
+  --region-color: #a78bfa;
+}
+.region--filterClose,
+.region--filterOpen,
+.region--radio {
+  --region-color: #60a5fa;
+}
+.region--fadeIn,
+.region--fadeOut,
+.region--stutter,
+.region--gate {
+  --region-color: #f59e0b;
+}
+.region--pan,
+.region--echoThrow {
+  --region-color: #2dd4bf;
+}
+.region-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  /* region-- classes set --region-color; the chip itself is not a region */
+  position: static;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  overflow: visible;
+  min-width: 0;
+  cursor: pointer;
+  font-size: var(--fs-label);
+  color: var(--color-text);
+}
+.region-chip.is-active {
+  border-color: var(--region-color);
+  background: color-mix(in srgb, var(--region-color) 25%, var(--color-surface));
+}
+.region-chip__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--region-color);
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.arrange__ruler-hit {
+  position: absolute;
+  top: 0;
+  left: var(--arrange-header-width);
+  height: var(--button-height);
+  cursor: pointer;
+  z-index: 2;
+}
+.arrange__loop {
+  position: absolute;
+  top: 0;
+  height: var(--button-height);
+  background: color-mix(in srgb, var(--color-accent) 25%, transparent);
+  border-left: 2px solid var(--color-accent);
+  border-right: 2px solid var(--color-accent);
+  pointer-events: none;
+  z-index: 2;
+}
+.arrange__loop.is-ghost {
+  opacity: 0.6;
+}
+.arrange__loop-clear {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: var(--color-accent);
+  color: var(--color-on-accent, white);
+  font-size: 13px;
+  line-height: 18px;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.arrange__playhead-grip {
+  position: absolute;
+  top: 0;
+  left: -7px;
+  width: 16px;
+  height: 14px;
+  background: var(--color-playhead);
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.arrange__box {
+  position: absolute;
+  border: 1px dashed var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  pointer-events: none;
+  z-index: 4;
 }

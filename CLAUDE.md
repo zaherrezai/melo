@@ -231,3 +231,20 @@ VST/AU plugins cannot run in a browser at all.
   with a plain caption (`xy.<plugin>` text). Arrange shows an effects strip; drag a chip onto a row name or a clip
   (`clip.plugins`, clip bus `${track}>c:${clipId}`).
 - FX / background sounds: category `fx`, `audio/fx.ts`; "Add to song" puts them on an "Effects" row.
+
+## Round 9: time effects and Arrange editing
+
+- **Effect regions** (`models/Region.ts`, `Track.regions`, beats from song start): 12 types (slide up/down, tape stop,
+  muffle/open up/old radio, fade in/out, stutter, chop, left-right, echo tail). Sound: `audio/regions.ts` `RegionFx`, one per
+  row that has regions, between the row's plugin chain and its volume gain (`engine.regionFor`; offline in `renderSong`).
+  Neutral outside regions; `reset` at beat 0 and at the loop start; `apply` at each region start. Pitch bends ramp the
+  private `_frequency` signal of two Tone.PitchShift units (up / down). Tone.Panner needs `channelCount: 2` or the row turns mono.
+- UI: `features/arrange/RegionLane.ts` strip under every row (draw on empty part, drag to move incl. to another row,
+  drag ends to resize, click selects → region panel). "Time effects" chips: click = drawing type (localStorage
+  `melo.regionBrush`), or drag onto a row. Row height 74px, `--fxlane-height` 16px.
+- **Editing**: picked clips (`picked` set in ArrangePage; Shift/Ctrl+click, box drag on empty lane), group drag, clipboard
+  (module-level, clips or one region), Ctrl+C/X/V/D/A, Delete, ←/→ nudge one bar, Home, Esc. Paste goes to the playhead bar on
+  the same rows.
+- **Ruler**: click = `engine.seek` (when stopped it sets `cue`, where Play starts; switches the engine to song mode);
+  drag = `project.songLoop` (beats, bar-snapped) and turns loop on; × clears it. The playhead is always shown in Arrange and
+  has a draggable grip. Zoom (`melo.arrangeZoom`, 20–180 px per bar) and snap (beat / quarter beat, `melo.arrangeSnap`).
