@@ -109,6 +109,38 @@ Repeats (×2, ×4) are separate clips with the same `patternId`: notes are share
   `scripts/build-packs.py`, run it, and it is listed in Settings → Sound packs. Any `.json` pack can also be added
   with "Add pack from file". Only use recordings with a free licence (CC0, CC BY) and fill in `license` and `credits`.
 
+## Sound Palette (`audio/palette.ts`, `components/XYPad.ts`, `components/PaletteControls.ts`)
+
+- Three XY pads (Shape, Colour, Movement), values 0..1. **The middle = the chosen sound unchanged**; moving away
+  changes it relative to itself (`factor()`: 1/32 … 32×). Choosing a new sound in Studio puts every dot back
+  in the middle. Grit and Space are the existing effect sliders.
+- Shape: x attack, y decay / sustain / release. Colour: y low-pass cutoff (+ high shelf above the middle),
+  x "smooth" (soft low-pass) ↔ "buzzy" (gentle Chebyshev saturation) — the same on synths, recordings and the
+  voice (the spec's sine/saw mix for synths is approximated this way). Movement: x vibrato rate 0.5–12 Hz,
+  y vibrato depth (below the middle = still, as no built-in sound wobbles by itself).
+- Stored as `Effects.palette`, so a row has one and a clip can have its own ("Same as row" rule).
+  Studio shows it in its own panel; Arrange row / clip settings show it under the effect sliders.
+- Every instrument runs `source → low-pass → smooth → buzz → high shelf → vibrato → volume`; `setPalette()` changes
+  values live, so with Loop on every move is heard on the next note.
+- Ready palettes (`PALETTE_PRESETS`: Pluck, Piano-like, Deep bass, Soft pad, Whistle, Rough lead) are only palette
+  numbers; "Save as preset" keeps the user's own in localStorage (`melo.palettes.v1`).
+- `describePalette()` writes the sentence under the pads ("Starts suddenly, very short, bright and buzzy, no wobble.").
+- **My voice** (`audio/voice.ts`): after a hum is turned into notes, its longest steady note is cut out and saved as
+  the one-sample pack `my-voice` (sound `my-voice:voice`, category Other), so the palette works on the user's voice too.
+
+## Rows: mute and solo
+
+- `Track.muted` and `Track.solo`; `trackPlays(track, anySolo)` in `audio/engine.ts` is the one rule (a muted row never
+  plays; when any row is solo only solo rows play). Used by playback, WAV export, the row header (speaker = mute,
+  headphones = only this row) and Settings → "Rows to play".
+
+## Microphone
+
+- `micStatus()` / `micErrorStatus()` (`detection/recorder.ts`) tell why recording is not possible: `frame` (embedded
+  page without microphone permission, e.g. the online preview), `insecure` (not https / localhost), `denied`,
+  `notfound`, `unsupported`. `components/MicNotice.ts` explains each in plain words, in Studio (when the record button
+  is pressed) and in Settings.
+
 ## Drums and beats
 
 - A drum kit is a sound with `category: "drums"` (built-in kits: `kind: "drums"`, made by synthesis in

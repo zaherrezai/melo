@@ -1,4 +1,6 @@
 /** The four simple effect macros, each 0..1. */
+import type { SoundPalette } from '../audio/palette';
+
 export interface Effects {
   space: number; // reverb: small room <-> big hall
   echo: number; // delay: no echo <-> lots of echo
@@ -6,6 +8,8 @@ export interface Effects {
   tone: number; // filter: warm & low <-> bright & sharp
   /** "Advanced" values that override what the simple sliders set, keyed "space.decay", "grit.drive"… */
   advanced?: Record<string, number>;
+  /** Sound Palette (shape, colour, movement of the sound itself); missing = the sound as it is. */
+  palette?: SoundPalette;
 }
 
 export type EffectKey = 'space' | 'echo' | 'grit' | 'tone';

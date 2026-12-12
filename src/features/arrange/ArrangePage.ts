@@ -6,7 +6,7 @@ import { MacroSlider } from '../../components/MacroSlider';
 import { PitchGroup } from '../../components/PitchGroup';
 import { toast } from '../../components/Toast';
 import { t } from '../../i18n';
-import { engine } from '../../audio/engine';
+import { engine, trackPlays } from '../../audio/engine';
 import { isDrumSound } from '../../audio/instruments';
 import presets from '../../audio/presets.json';
 import { store, newTrack } from '../../state/store';
@@ -246,6 +246,8 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           clips,
           onSelect: () => store.setUi({ selection: { type: 'track', id: track.id } }),
           onToggleMute: () => store.update(() => (track.muted = !track.muted)),
+          onToggleSolo: () => store.update(() => (track.solo = !track.solo)),
+          silent: !trackPlays(track, project().tracks.some((tr) => tr.solo)),
         }),
       );
     });
@@ -321,7 +323,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         },
       }),
     );
-    const fx = clip.effects ? effectSliders(clip.effects, soundChanged) : [];
+    const fx = clip.effects ? effectSliders(clip.effects, soundChanged, false, true) : [];
     return Panel(
       t('arrange.clipSettings', { name: patternName(clip.patternId) }),
       [
@@ -353,7 +355,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           'div',
           { class: 'settings-cols' },
           h('div', { class: 'stack' }, h('label', { class: 'label' }, t('arrange.rowName')), nameInput),
-          h('div', { class: 'stack' }, ...effectSliders(track.effects, () => store.update(() => undefined, 'sound'))),
+          h('div', { class: 'stack' }, ...effectSliders(track.effects, () => store.update(() => undefined, 'sound'), false, true)),
           PluginSlots((track.plugins ??= []), (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'plugins.titleRow'),
         ),
       ],

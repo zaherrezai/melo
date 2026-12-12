@@ -5,6 +5,44 @@ export interface Recording {
   level(): number; // 0..1, for a simple input meter
 }
 
+/**
+ * Why the microphone can or cannot be used here:
+ * ok, frame (the page is embedded somewhere that does not allow the microphone, e.g. a preview),
+ * insecure (opened over plain http from another computer), unsupported (old browser), denied (the user said no).
+ */
+export type MicStatus = 'ok' | 'frame' | 'insecure' | 'unsupported' | 'denied' | 'notfound';
+
+const inFrame = (() => {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+})();
+
+export async function micStatus(): Promise<MicStatus> {
+  if (!window.isSecureContext) return 'insecure';
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return 'unsupported';
+  const policy = (document as unknown as { permissionsPolicy?: { allowsFeature(f: string): boolean }; featurePolicy?: { allowsFeature(f: string): boolean } });
+  const fp = policy.permissionsPolicy ?? policy.featurePolicy;
+  if (fp && !fp.allowsFeature('microphone')) return 'frame';
+  try {
+    const p = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
+    if (p?.state === 'denied') return inFrame ? 'frame' : 'denied';
+  } catch {
+    /* some browsers cannot query the microphone permission */
+  }
+  return 'ok';
+}
+
+/** Turns a getUserMedia error into a MicStatus. */
+export function micErrorStatus(e: unknown): MicStatus {
+  const name = (e as Error)?.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') return inFrame ? 'frame' : 'denied';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'notfound'; // no device / chosen device gone
+  return 'unsupported';
+}
+
 export async function listMicrophones(): Promise<MediaDeviceInfo[]> {
   if (!navigator.mediaDevices?.enumerateDevices) return [];
   const all = await navigator.mediaDevices.enumerateDevices();
@@ -12,13 +50,13 @@ export async function listMicrophones(): Promise<MediaDeviceInfo[]> {
 }
 
 /** Asks for permission once so device names become visible. */
-export async function requestMicrophoneAccess(): Promise<boolean> {
+export async function requestMicrophoneAccess(): Promise<MicStatus> {
   try {
     const s = await navigator.mediaDevices.getUserMedia({ audio: true });
     s.getTracks().forEach((t) => t.stop());
-    return true;
-  } catch {
-    return false;
+    return 'ok';
+  } catch (e) {
+    return micErrorStatus(e);
   }
 }
 

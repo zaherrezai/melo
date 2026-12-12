@@ -59,11 +59,12 @@
   --beat-label-width: 96px;
   --beat-step-size: 26px;
   --beat-gap: 2px;
+  --pad-size: 120px;
   --roll-gutter-width: 64px;
   --roll-height: 320px;
   --arrange-row-height: 56px;
   --arrange-bar-width: 56px;
-  --arrange-header-width: 120px;
+  --arrange-header-width: 148px;
   --preset-card-width: 96px;
   --app-min-width: 360px;
   --toast-duration: 2400ms;

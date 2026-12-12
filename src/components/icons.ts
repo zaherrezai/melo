@@ -45,6 +45,7 @@ const paths: Record<string, string> = {
   brass: '<path d="M3 10v4h4l6 5V5L7 10z"/><path d="M13 9h5l3-3v12l-3-3h-5"/>',
   violin: '<path d="M12 3v4"/><path d="M9 7h6c0 2-1.5 3-1.5 4s2.5 1.5 2.5 4.5S14 21 12 21s-4-2.5-4-5.5S10.5 12 10.5 11 9 9 9 7z"/><path d="M4 20L20 8"/>',
   drums: '<ellipse cx="12" cy="9" rx="8" ry="3"/><path d="M4 9v7c0 1.7 3.6 3 8 3s8-1.3 8-3V9"/><path d="M8 3l3 5M16 3l-3 5"/>',
+  solo: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
   package: '<path d="M21 8l-9-5-9 5 9 5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
 };
 

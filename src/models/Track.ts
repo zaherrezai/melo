@@ -9,6 +9,7 @@ export interface Track {
   name: string;
   kind: TrackKind; // decides the row color
   muted: boolean;
+  solo?: boolean; // when any row is solo, only solo rows play
   effects: Effects; // row sound, inherited by clips without their own effects
   plugins?: PluginSlot[]; // extra effects for the whole row, after the clips' own sound
 }

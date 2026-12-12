@@ -5,18 +5,29 @@ import { MacroSlider } from '../../components/MacroSlider';
 import { toast } from '../../components/Toast';
 import { changeTempo, MAX_TEMPO, MIN_TEMPO } from '../../components/TransportBar';
 import { LANGS, getLang, setLang, t, type Lang } from '../../i18n';
-import { engine } from '../../audio/engine';
+import { engine, trackPlays } from '../../audio/engine';
 import { downloadBlob, exportMidi, exportWav } from '../../audio/export';
-import { listMicrophones, requestMicrophoneAccess } from '../../detection/recorder';
+import { listMicrophones, micStatus, requestMicrophoneAccess, type MicStatus } from '../../detection/recorder';
+import { MicNotice } from '../../components/MicNotice';
 import { store, newProject, isProject } from '../../state/store';
 import { PacksPanel } from './PacksPanel';
+import { TRACK_COLORS, trackName } from '../arrange/Track';
 
 export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose: () => void } {
   const micHost = h('div', { class: 'stack' });
   let busy = false;
 
-  async function renderMic() {
+  async function renderMic(failed?: MicStatus) {
+    const status = failed && failed !== 'ok' ? failed : await micStatus();
+    if (status !== 'ok') {
+      micHost.replaceChildren(MicNotice(status));
+      return;
+    }
     const mics = await listMicrophones();
+    if (!mics.length) {
+      micHost.replaceChildren(MicNotice('notfound'));
+      return;
+    }
     const select = h('select', { class: 'input', 'aria-label': t('settings.microphone') });
     select.append(h('option', { value: '' }, t('settings.micDefault')));
     mics.forEach((m, i) => select.append(h('option', { value: m.deviceId, selected: m.deviceId === store.ui.micId }, m.label || `${t('settings.microphone')} ${i + 1}`)));
@@ -29,8 +40,7 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
             label: t('settings.micAllow'),
             icon: 'mic',
             onClick: async () => {
-              if (!(await requestMicrophoneAccess())) toast(t('toast.micDenied'), 'error');
-              void renderMic();
+              void renderMic(await requestMicrophoneAccess());
             },
           }),
       );
@@ -111,6 +121,42 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
     onChange: (v) => changeTempo(v),
   });
 
+  // Rows to play: the same mute switch as in Arrange, as a simple list.
+  const rowsHost = h('div', { class: 'pack-list' });
+  function renderRows() {
+    const tracks = store.project.tracks;
+    const anySolo = tracks.some((tr) => tr.solo);
+    rowsHost.replaceChildren(
+      ...tracks.map((track, i) => {
+        const plays = trackPlays(track, anySolo);
+        return h(
+          'div',
+          { class: 'row-toggle', style: `--clip-color: ${TRACK_COLORS[track.kind]}` },
+          h('span', { class: 'track__swatch' }),
+          h('span', { class: 'row-toggle__name' }, trackName(track, i)),
+          Button({
+            label: plays ? t('settings.rowOn') : t('settings.rowOff'),
+            icon: plays ? 'volume' : 'mute',
+            variant: plays ? 'primary' : 'subtle',
+            active: plays,
+            onClick: () => {
+              store.update(() => {
+                if (plays && anySolo && track.solo) track.solo = false;
+                else if (plays) track.muted = true;
+                else {
+                  track.muted = false;
+                  if (anySolo) track.solo = true; // others are solo: join them so this row is heard
+                }
+              });
+              renderRows();
+            },
+          }),
+        );
+      }),
+    );
+  }
+  renderRows();
+
   const packs = PacksPanel();
   const el = h(
     'div',
@@ -119,6 +165,7 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
       'div',
       { class: 'page__content settings-grid' },
       Panel(t('settings.microphone'), [micHost]),
+      Panel(t('settings.rows'), [h('p', { class: 'hint' }, t('settings.rowsHint')), rowsHost]),
       packs.el,
       Panel(t('settings.speed'), [speed]),
       Panel(t('settings.save'), [

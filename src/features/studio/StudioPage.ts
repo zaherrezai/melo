@@ -13,7 +13,10 @@ import { onPacksChanged } from '../../audio/packs';
 import { categoryName, soundName, soundPresetName } from '../../i18n/names';
 import { icon as iconSvg } from '../../components/icons';
 import presets from '../../audio/presets.json';
-import { startRecording, type Recording } from '../../detection/recorder';
+import { micErrorStatus, micStatus, startRecording, type MicStatus, type Recording } from '../../detection/recorder';
+import { MicNotice } from '../../components/MicNotice';
+import { PaletteControls } from '../../components/PaletteControls';
+import { Button } from '../../components/Button';
 import { store, newPattern } from '../../state/store';
 import { EFFECT_KEYS, BEATS_PER_BAR, uid, type Clip, type Effects, type Note, type Pattern } from '../../models';
 import { PianoRoll } from './PianoRoll';
@@ -176,10 +179,12 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
 
   const toolbarHost = h('div', { class: 'page__bar' });
   const statusHost = h('div', { class: 'studio__status' });
+  const micNoticeHost = h('div', { class: 'studio__notice' });
   const soundHost = h('div', { class: 'stack' });
   const stylesHost = h('div', { class: 'chips' });
   let soundCategory: SoundCategory | 'all' = 'all';
   const effectsHost = h('div', { class: 'stack' });
+  const paletteHost = h('div', { class: 'stack' });
   const hintHost = h('p', { class: 'hint' });
 
   // ---- humming ----
@@ -187,15 +192,23 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     if (rec.kind === 'recording') return finishRecording();
     if (rec.kind === 'detecting') return;
     engine.stop();
+    const status = await micStatus();
+    if (status !== 'ok') return showMicNotice(status);
     try {
       const r = await startRecording(store.ui.micId);
       rec = { kind: 'recording', rec: r, startedAt: performance.now() };
       renderToolbar();
       meterLoop();
     } catch (e) {
-      const name = (e as Error)?.name;
-      toast(name === 'NotAllowedError' || name === 'SecurityError' ? t('toast.micDenied') : t('toast.micUnsupported'), 'error');
+      console.warn('Microphone failed', e);
+      const s = micErrorStatus(e);
+      showMicNotice(s === 'ok' ? 'unsupported' : s);
     }
+  }
+
+  /** Stays visible until closed, because it explains what to do instead. */
+  function showMicNotice(status: Exclude<MicStatus, 'ok'>) {
+    micNoticeHost.replaceChildren(MicNotice(status, { onOpenFile: () => fileInput.click(), onClose: () => micNoticeHost.replaceChildren() }));
   }
 
   async function finishRecording() {
@@ -242,6 +255,17 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         cursor = notesEnd();
         editor().scrollToNotes();
         toast(t('toast.notesFound', { n: result.notes.length }));
+        // The hum itself becomes a sound too ("My voice").
+        if (result.raw) {
+          const { makeVoiceSound } = await import('../../audio/voice');
+          makeVoiceSound(audio, result.raw)
+            .then((ok) => {
+              if (!ok) return;
+              engine.resetPreview();
+              setTimeout(() => toast(t('toast.voiceReady')), 2500);
+            })
+            .catch((e) => console.warn('Could not make "My voice"', e));
+        }
       }
     } catch (e) {
       console.error(e);
@@ -546,7 +570,10 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
                 newDraft();
               }
               store.update(() => {
-                if (draft().presetId !== sound.id) delete draft().soundParams; // styles belong to one sound
+                if (draft().presetId !== sound.id) {
+                  delete draft().soundParams; // styles belong to one sound
+                  delete draft().effects.palette; // a new sound starts with every palette dot in the middle
+                }
                 draft().presetId = sound.id;
               });
             },
@@ -617,6 +644,28 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     );
   }
 
+  function renderPalette() {
+    const listening = engine.isPlaying && engine.playMode === 'pattern';
+    paletteHost.replaceChildren(
+      h('p', { class: 'hint' }, t('palette.hint')),
+      PaletteControls(draft().effects, () => store.update(() => undefined, 'sound'), [
+        Button({
+          label: listening ? t('palette.stopLoop') : t('palette.loop'),
+          icon: listening ? 'pause' : 'loop',
+          variant: 'primary',
+          disabled: !draft().notes.length,
+          onClick: () => {
+            if (engine.isPlaying && engine.playMode === 'pattern') engine.pause();
+            else {
+              if (!store.project.loop) store.update((p) => (p.loop = true));
+              void engine.play('pattern');
+            }
+          },
+        }),
+      ]),
+    );
+  }
+
   function renderEffects() {
     const d = draft();
     d.plugins ??= [];
@@ -639,13 +688,22 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     renderSound();
     renderHint();
     renderCursor();
-    if (kind === 'project') renderEffects();
+    if (kind === 'project') {
+      renderEffects();
+      renderPalette();
+    }
   });
 
   const unsubPacks = onPacksChanged(() => renderSound());
 
+  let wasListening = false;
   const unsubPos = engine.onPosition((beat, playing) => {
     renderCursor();
+    const listening = playing && engine.playMode === 'pattern';
+    if (listening !== wasListening) {
+      wasListening = listening;
+      renderPalette(); // the loop button shows Listen / Stop
+    }
     const active = new Set(held.keys());
     if (!playing || engine.playMode !== 'pattern') {
       editor().setPlayhead(null);
@@ -667,14 +725,16 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       'div',
       { class: 'page__content' },
       statusHost,
+      micNoticeHost,
       editorHost,
-      h('div', { class: 'studio__bottom' }, Panel(t('studio.sound'), [soundHost]), Panel(t('studio.effects'), [effectsHost])),
+      h('div', { class: 'studio__bottom' }, Panel(t('studio.sound'), [soundHost]), Panel(t('palette.title'), [paletteHost]), Panel(t('studio.effects'), [effectsHost])),
     ),
   );
   renderEditorPanel();
   renderToolbar();
   renderSound();
   renderEffects();
+  renderPalette();
   renderHint();
   renderCursor();
   requestAnimationFrame(() => editor().scrollToNotes());
@@ -695,7 +755,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
 }
 
 /** The four effect sliders plus their closed "Advanced" panel. Shared by Studio, row settings and clip settings. */
-export function effectSliders(effects: Effects, onChange: () => void, disabled = false): HTMLElement[] {
+export function effectSliders(effects: Effects, onChange: () => void, disabled = false, withPalette = false): HTMLElement[] {
   const adv = AdvancedPanel(
     [SPACE, ECHO, GRIT, TONE].map((plugin) => ({
       plugin,
@@ -724,5 +784,9 @@ export function effectSliders(effects: Effects, onChange: () => void, disabled =
       },
     }),
   );
-  return [...sliders, adv.el];
+  // Rows and clips also get the Sound Palette (Studio shows it in its own panel).
+  const palette = withPalette
+    ? [h('h3', { class: 'label' }, t('palette.title')), PaletteControls(effects, () => onChange())]
+    : [];
+  return [...sliders, adv.el, ...palette];
 }

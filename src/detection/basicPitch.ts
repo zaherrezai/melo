@@ -65,6 +65,7 @@ async function resample(input: AudioBuffer, rate: number): Promise<AudioBuffer> 
 export interface DetectResult {
   notes: Note[];
   bars: number;
+  raw?: RawNote[]; // the notes in seconds, before snapping (used to cut "My voice" from the recording)
 }
 
 export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?: (pct: number) => void): Promise<DetectResult> {
@@ -75,7 +76,7 @@ export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?
   const fromTracker = toMelody(tracked, tempo);
   if (fromTracker.notes.length) {
     onProgress?.(1);
-    return fromTracker;
+    return { ...fromTracker, raw: tracked };
   }
 
   // 2) Fallback: Basic Pitch.
@@ -99,10 +100,10 @@ export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?
       outputToNotesPoly(frames, onsets, 0.35, 0.2, 8, true, VOICE_MAX_HZ, VOICE_MIN_HZ, true),
     ),
   );
-  return toMelody(events, tempo);
+  return { ...toMelody(events, tempo), raw: events };
 }
 
-interface RawNote {
+export interface RawNote {
   startTimeSeconds: number;
   durationSeconds: number;
   pitchMidi: number;

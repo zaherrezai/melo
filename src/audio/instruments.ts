@@ -2,6 +2,7 @@ import * as Tone from 'tone';
 import presets from './presets.json';
 import type { PluginParam } from './plugins/types';
 import { createDrumKit, type DrumKitOptions } from './drums';
+import { paletteChain, paletteParams, type SoundPalette } from './palette';
 
 /**
  * Sounds ("instruments"). Every card in the Sound panel is one SoundDef: built-in ones come
@@ -165,6 +166,8 @@ export interface Instrument {
   /** Plays one note that slides from one pitch to another (portamento). */
   glide(fromMidi: number, toMidi: number, time: number, durationSec: number, glideAtSec: number, glideSec: number, velocity: number): void;
   setParams(params: Record<string, number> | undefined): void;
+  /** Sound Palette; new notes use it at once (Loop on = you hear every change). */
+  setPalette(palette: SoundPalette | undefined): void;
   /** True when a sample sound is played by a synth stand-in because its samples were not loaded yet. */
   readonly fallback?: boolean;
   releaseAll(): void;
@@ -173,30 +176,57 @@ export interface Instrument {
 
 const midiToHz = (m: number) => Tone.Frequency(m, 'midi').toFrequency();
 
-export function createInstrument(soundId: string, destination: Tone.InputNode, params?: Record<string, number>): Instrument {
+export function createInstrument(soundId: string, destination: Tone.InputNode, params?: Record<string, number>, palette?: SoundPalette): Instrument {
   const sound = getSound(soundId);
+  // source -> tone (low-pass) -> smooth -> buzz -> shelf -> wobble -> volume -> destination
   const volume = new Tone.Volume(sound.volume).connect(destination);
-  const tone = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0.5 }).connect(volume);
+  const vibrato = new Tone.Vibrato({ frequency: 5, depth: 0, wet: 0 }).connect(volume);
+  const shelf = new Tone.Filter({ type: 'highshelf', frequency: 2500, gain: 0 }).connect(vibrato);
+  const buzz = new Tone.Chebyshev({ order: 3, wet: 0 }).connect(shelf);
+  const smooth = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0, rolloff: -12 }).connect(buzz);
+  const tone = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0.5 }).connect(smooth);
+  const paletteNodes = [vibrato, shelf, buzz, smooth];
+  let user = params;
+  let pal = palette;
+  const value = (id: string) => paletteParams((k) => soundParamValue(sound, user, k), pal)(id);
+  /** The parts every kind shares: palette chain, brightness and volume. */
+  const applyCommon = () => {
+    const c = paletteChain(pal);
+    shelf.gain.rampTo(c.shelfDb, 0.05);
+    smooth.frequency.rampTo(c.smoothHz, 0.05);
+    buzz.wet.rampTo(c.buzz * 0.5, 0.05);
+    vibrato.frequency.rampTo(c.vibratoHz, 0.05);
+    vibrato.depth.rampTo(c.vibratoDepth, 0.05);
+    vibrato.wet.value = c.vibratoDepth > 0 ? 1 : 0;
+    tone.frequency.rampTo(value('brightness'), 0.05);
+    volume.volume.rampTo(sound.volume + value('volume'), 0.05);
+  };
+  const disposeChain = () => {
+    paletteNodes.forEach((n) => n.dispose());
+    tone.dispose();
+    volume.dispose();
+  };
 
   if (sound.kind === 'drums') {
     const kit = createDrumKit(sound.options as Partial<DrumKitOptions>, tone);
-    const setDrumParams = (user: Record<string, number> | undefined) => {
-      const v = (id: string) => soundParamValue(sound, user, id);
-      tone.frequency.rampTo(v('brightness'), 0.05);
-      volume.volume.rampTo(sound.volume + v('volume'), 0.05);
-    };
-    setDrumParams(params);
+    applyCommon();
     return {
       trigger: (m, _d, t, vel) => kit.hit(m, t, vel),
       attack: (m, t, vel) => kit.hit(m, t, vel),
       release: () => undefined,
       glide: (from, _to, t, _d, _a, _g, vel) => kit.hit(from, t, vel),
-      setParams: setDrumParams,
+      setParams: (u) => {
+        user = u;
+        applyCommon();
+      },
+      setPalette: (p) => {
+        pal = p;
+        applyCommon();
+      },
       releaseAll: () => undefined,
       dispose: () => {
         kit.dispose();
-        tone.dispose();
-        volume.dispose();
+        disposeChain();
       },
     };
   }
@@ -216,16 +246,21 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
   };
 
   let applySource: (v: (id: string) => number) => void = () => undefined;
-  const setParams = (user: Record<string, number> | undefined) => {
-    const v = (id: string) => soundParamValue(sound, user, id);
-    tone.frequency.rampTo(v('brightness'), 0.05);
-    volume.volume.rampTo(sound.volume + v('volume'), 0.05);
-    applySource(v);
+  const apply = () => {
+    applyCommon();
+    applySource(value);
+  };
+  const setParams = (u: Record<string, number> | undefined) => {
+    user = u;
+    apply();
+  };
+  const setPalette = (p: SoundPalette | undefined) => {
+    pal = p;
+    apply();
   };
   const disposeCommon = () => {
     glideVoice.dispose();
-    tone.dispose();
-    volume.dispose();
+    disposeChain();
   };
 
   if (sound.kind === 'pluck') {
@@ -233,7 +268,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     let next = 0;
     const active = new Map<number, Tone.PluckSynth>();
     const voice = () => pool[next++ % pool.length];
-    setParams(params);
+    apply();
     return {
       trigger: (m, d, t) => voice().triggerAttackRelease(midiToHz(m), d, t),
       attack: (m, t) => {
@@ -247,6 +282,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
       },
       glide,
       setParams,
+      setPalette,
       releaseAll: () => pool.forEach((v) => v.triggerRelease()),
       dispose: () => {
         pool.forEach((v) => v.dispose());
@@ -284,7 +320,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     }
     poly = synth;
   }
-  setParams(params);
+  apply();
 
   return {
     fallback: sound.kind === 'sampler' && !samples,
@@ -293,6 +329,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     release: (m, t) => poly.triggerRelease(midiToHz(m), t),
     glide,
     setParams,
+    setPalette,
     releaseAll: () => {
       poly.releaseAll();
       glideVoice.triggerRelease();

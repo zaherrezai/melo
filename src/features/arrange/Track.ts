@@ -27,6 +27,8 @@ export interface TrackViewProps {
   clips: HTMLElement[];
   onSelect: () => void;
   onToggleMute: () => void;
+  onToggleSolo: () => void;
+  silent: boolean; // muted, or another row is solo
 }
 
 /** One horizontal row: name, mute button and its clips. Returns the header and the lane (both grid items). */
@@ -34,12 +36,21 @@ export function TrackView(p: TrackViewProps): HTMLElement[] {
   const header = h(
     'div',
     {
-      class: `track__header${p.selected ? ' is-selected' : ''}${p.track.muted ? ' is-muted' : ''}`,
+      class: `track__header${p.selected ? ' is-selected' : ''}${p.silent ? ' is-muted' : ''}`,
       style: `--clip-color: ${TRACK_COLORS[p.track.kind]}`,
       onClick: p.onSelect,
     },
     h('span', { class: 'track__swatch' }),
     h('span', { class: 'track__name' }, trackName(p.track, p.index)),
+    IconButton({
+      icon: 'solo',
+      label: p.track.solo ? t('arrange.unsolo') : t('arrange.solo'),
+      active: !!p.track.solo,
+      onClick: (e) => {
+        e.stopPropagation();
+        p.onToggleSolo();
+      },
+    }),
     IconButton({
       icon: p.track.muted ? 'mute' : 'volume',
       label: p.track.muted ? t('arrange.unmute') : t('arrange.mute'),
@@ -50,6 +61,6 @@ export function TrackView(p: TrackViewProps): HTMLElement[] {
       },
     }),
   );
-  const lane = h('div', { class: `track__lane${p.track.muted ? ' is-muted' : ''}`, 'data-track': p.track.id, style: `grid-template-columns: repeat(${p.bars}, var(--arrange-bar-width));` }, p.clips);
+  const lane = h('div', { class: `track__lane${p.silent ? ' is-muted' : ''}`, 'data-track': p.track.id, style: `grid-template-columns: repeat(${p.bars}, var(--arrange-bar-width));` }, p.clips);
   return [header, lane];
 }

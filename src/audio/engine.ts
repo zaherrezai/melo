@@ -69,12 +69,13 @@ function buildSchedule(project: Project, mode: PlayMode): BuiltSchedule {
 
   const patterns = new Map(project.patterns.map((p) => [p.id, p]));
   let endBar = 0;
+  const anySolo = project.tracks.some((tr) => tr.solo);
   for (const track of project.tracks) {
     buses.set(track.id, track.plugins ?? []);
     const trackClips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
     for (const clip of trackClips) {
       endBar = Math.max(endBar, clip.start + clip.length);
-      if (track.muted) continue;
+      if (!trackPlays(track, anySolo)) continue;
       const pattern = patterns.get(clip.patternId);
       if (!pattern) continue;
       const effects = clip.effects ?? track.effects;
@@ -138,6 +139,11 @@ function nextClipFirstPitch(clip: Clip, trackClips: Clip[], patterns: Map<string
   return notes.length ? notes[0].pitch + next.transpose : null;
 }
 
+/** Mute and solo: a muted row never plays; when some rows are solo, only those play. */
+export function trackPlays(track: Track, anySolo: boolean): boolean {
+  return !track.muted && (!anySolo || !!track.solo);
+}
+
 /** Every sound the project uses (Studio draft and all clips). */
 function usedSounds(project: Project): string[] {
   return [...new Set([project.draft.presetId, ...project.patterns.map((p) => p.presetId)])];
@@ -174,7 +180,8 @@ class Engine {
     this.started = true;
     await Tone.start();
     Tone.getContext().lookAhead = 0.05;
-    const out = new Tone.Gain(0.9).toDestination();
+    // A limiter at the very end keeps loud songs from clipping (distorting) at the speakers.
+    const out = new Tone.Gain(0.9).connect(new Tone.Limiter(-1).toDestination());
     this.masterChain = new PluginChain(this.getProject().masterPlugins ?? []);
     this.masterChain.output.connect(out);
     this.master = this.masterChain.input;
@@ -208,6 +215,8 @@ class Engine {
     this.reschedule();
     Tone.getTransport().start('+0.05');
     this.tick();
+    // The transport only reports "started" once its start time (+50 ms) has passed: tick again then.
+    setTimeout(this.tick, 80);
   }
 
   pause(): void {
@@ -249,9 +258,13 @@ class Engine {
       const g = this.groups.get(key);
       g?.chain.apply(info.effects);
       g?.inst.setParams(info.params);
+      g?.inst.setPalette(info.effects.palette);
     }
     this.previewChain?.apply(this.getProject().draft.effects);
-    this.previewInsts.forEach((inst) => inst.setParams(this.getProject().draft.soundParams));
+    this.previewInsts.forEach((inst) => {
+      inst.setParams(this.getProject().draft.soundParams);
+      inst.setPalette(this.getProject().draft.effects.palette);
+    });
     this.syncPlugins();
   }
 
@@ -280,9 +293,10 @@ class Engine {
       if (existing) {
         existing.chain.apply(info.effects);
         existing.inst.setParams(info.params);
+        existing.inst.setPalette(info.effects.palette);
       } else {
         const chain = new EffectChain(info.effects, this.bus(info.bus, built.buses.get(info.bus) ?? []).input);
-        this.groups.set(key, { presetId: info.presetId, chain, inst: createInstrument(info.presetId, chain.input, info.params) });
+        this.groups.set(key, { presetId: info.presetId, chain, inst: createInstrument(info.presetId, chain.input, info.params, info.effects.palette) });
       }
     }
 
@@ -356,7 +370,7 @@ class Engine {
       inst = undefined;
     }
     if (!inst) {
-      inst = createInstrument(presetId, this.previewChain.input, this.getProject().draft.soundParams);
+      inst = createInstrument(presetId, this.previewChain.input, this.getProject().draft.soundParams, this.getProject().draft.effects.palette);
       this.previewInsts.set(presetId, inst);
     }
     return inst;
@@ -407,7 +421,7 @@ export async function renderSong(project: Project, tailSeconds = 3): Promise<Aud
     const groups = new Map<string, Group>();
     const ready: Promise<void>[] = [];
     const master = new PluginChain(project.masterPlugins ?? []);
-    master.output.connect(destination);
+    master.output.connect(new Tone.Gain(0.9).connect(new Tone.Limiter(-1).connect(destination)));
     ready.push(master.ready());
     const buses = new Map<string, PluginChain>();
     for (const [key, slots] of built.buses) {
@@ -419,7 +433,7 @@ export async function renderSong(project: Project, tailSeconds = 3): Promise<Aud
     for (const [key, info] of built.groups) {
       const chain = new EffectChain(info.effects, buses.get(info.bus)?.input ?? master.input);
       ready.push(chain.ready());
-      groups.set(key, { chain, inst: createInstrument(info.presetId, chain.input, info.params) });
+      groups.set(key, { chain, inst: createInstrument(info.presetId, chain.input, info.params, info.effects.palette) });
     }
     await Promise.all(ready);
     for (const ev of built.notes) {
