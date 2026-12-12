@@ -36,33 +36,55 @@ export function resolveEffectParams(effects: Effects): Record<string, number> {
 export class EffectChain {
   readonly input: Tone.Gain;
   readonly output: Tone.Gain;
-  private parts: { plugin: MeloPlugin; inst: PluginInstance }[];
+  // A part whose mix (wet) is 0 does nothing but still costs processor time (a reverb most of all),
+  // and every clip with its own effects has its own chain: such parts are only made, and wired in, when used.
+  private parts: { plugin: MeloPlugin; inst: PluginInstance | null; on: boolean }[];
 
   constructor(effects: Effects, destination: Tone.InputNode) {
     this.input = new Tone.Gain(1);
     this.output = new Tone.Gain(1);
-    this.parts = CORE_CHAIN.map((plugin) => ({ plugin, inst: plugin.create() }));
-    let prev: Tone.ToneAudioNode = this.input;
-    for (const { inst } of this.parts) {
-      prev.connect(inst.input);
-      prev = inst.output;
-    }
-    prev.connect(this.output);
+    this.parts = CORE_CHAIN.map((plugin) => ({ plugin, inst: null, on: false }));
+    this.input.connect(this.output);
     this.output.connect(destination);
     this.apply(effects);
   }
 
   ready(): Promise<void> {
-    return Promise.all(this.parts.map(({ inst }) => inst.ready?.())).then(() => undefined);
+    return Promise.all(this.parts.map(({ inst }) => inst?.ready?.())).then(() => undefined);
   }
 
   apply(effects: Effects): void {
     const values = resolveEffectParams(effects);
-    for (const { plugin, inst } of this.parts) for (const p of plugin.params) inst.setParam(p.id, values[`${plugin.name}.${p.id}`]);
+    let rewire = false;
+    for (const part of this.parts) {
+      const { plugin } = part;
+      const wet = plugin.params.some((p) => p.id === 'wet') ? values[`${plugin.name}.wet`] : 1;
+      const on = wet > 0.0001;
+      if (on && !part.inst) part.inst = plugin.create();
+      if (on !== part.on) {
+        part.on = on;
+        rewire = true;
+      }
+      if (part.inst) for (const p of plugin.params) part.inst.setParam(p.id, values[`${plugin.name}.${p.id}`]);
+    }
+    if (rewire) this.wire();
+  }
+
+  /** input -> the parts in use -> output. */
+  private wire(): void {
+    this.input.disconnect();
+    this.parts.forEach(({ inst }) => inst?.output.disconnect());
+    let prev: Tone.ToneAudioNode = this.input;
+    for (const { inst, on } of this.parts) {
+      if (!on || !inst) continue;
+      prev.connect(inst.input);
+      prev = inst.output;
+    }
+    prev.connect(this.output);
   }
 
   dispose(): void {
-    this.parts.forEach(({ inst }) => inst.dispose());
+    this.parts.forEach(({ inst }) => inst?.dispose());
     this.input.dispose();
     this.output.dispose();
   }

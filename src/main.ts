@@ -17,7 +17,10 @@ import { SettingsPage } from './features/settings/SettingsPage';
 import { registerBuiltinPlugins, registerPlugin } from './audio/plugins';
 import { EXAMPLE_WIDEN } from './audio/plugins/custom';
 import { initPacks } from './audio/packs';
+import { beginStart, startDone, markPlaying, SafeStartNotice } from './state/safeStart';
 
+
+beginStart();
 
 // Plugins must be registered before any sound is built.
 registerBuiltinPlugins();
@@ -66,6 +69,7 @@ let wasPlaying = false;
 engine.onPosition((_beat, playing) => {
   if (playing !== wasPlaying) {
     wasPlaying = playing;
+    markPlaying(playing);
     renderTransport();
   }
 });
@@ -85,6 +89,10 @@ window.addEventListener('keydown', (e) => {
 // Installed sound packs are registered first, so clips that use them get the right sound.
 // (Waits at most 1.5 s, so a slow or blocked browser storage never keeps the app from starting.)
 void Promise.race([initPacks(), new Promise((r) => setTimeout(r, 1500))]).finally(() => {
+  // The last visit froze or crashed: offer to start with an empty song (the song is kept as a backup).
+  const notice = SafeStartNotice();
+  if (notice) root.prepend(notice);
   rerenderAll();
-  void engine.preload();
+  if (!notice) void engine.preload();
+  startDone();
 });

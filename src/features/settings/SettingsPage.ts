@@ -1,3 +1,4 @@
+import { hasBackup, restoreBackup } from '../../state/safeStart';
 import { h } from '../../components/dom';
 import { Panel } from '../../components/Panel';
 import { Button } from '../../components/Button';
@@ -148,6 +149,22 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
             },
           }),
         ),
+        hasBackup()
+          ? h(
+              'div',
+              { class: 'button-row' },
+              h('span', { class: 'hint' }, t('safe.backupHint')),
+              Button({
+                label: t('safe.restore'),
+                icon: 'upload',
+                variant: 'subtle',
+                onClick: () => {
+                  engine.stop();
+                  toast(restoreBackup() ? t('safe.restored') : t('safe.restoreFailed'), 'info');
+                },
+              }),
+            )
+          : null,
         fileInput,
       ]),
       Panel(t('settings.export'), [

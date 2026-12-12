@@ -421,17 +421,30 @@ export interface DrumKit {
 export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.InputNode): DrumKit {
   let user: Record<string, number> | undefined;
   /**
-   * Every drum's voice is made now (in the current audio context, which matters for offline
-   * rendering: hits are played later, when another context may be current) and again when its sound is swapped.
+   * A drum's voice is made on its first hit (34 drums × every clip would be far too many audio nodes),
+   * always in the audio context the kit was made in (offline rendering plays hits while another one may be current),
+   * and made again when its sound is swapped.
    */
+  const ctx = Tone.getContext();
   const lanes = new Map<string, { variant: string; voice: Voice; gain: Tone.Gain }>();
 
   const laneVoice = (lane: string) => {
     const s = drumSetting(options, user, lane);
+    if (lanes.get(lane)?.variant !== s.variant) build(lane);
     const l = lanes.get(lane)!;
     return { l, s };
   };
   const build = (lane: string) => {
+    const current = Tone.getContext();
+    if (current === ctx) return buildNow(lane);
+    Tone.setContext(ctx);
+    try {
+      buildNow(lane);
+    } finally {
+      Tone.setContext(current);
+    }
+  };
+  const buildNow = (lane: string) => {
     const s = drumSetting(options, user, lane);
     let l = lanes.get(lane);
     if (l && l.variant !== s.variant) {
@@ -448,8 +461,6 @@ export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.Inp
       lanes.set(lane, l);
     }
   };
-  for (const lane of DRUM_LANES) if (DRUM_VARIANTS[lane.id]) build(lane.id);
-
   // A drum cannot start before its previous hit (a live key press can come "before" scheduled hits): skip that hit.
   const safe = (fn: () => void) => {
     try {
@@ -475,7 +486,7 @@ export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.Inp
     },
     setMix: (u) => {
       user = u;
-      for (const lane of DRUM_LANES) if (DRUM_VARIANTS[lane.id]) build(lane.id); // swapped sounds
+      for (const lane of [...lanes.keys()]) build(lane); // swapped sounds (drums not hit yet are made when first hit)
       for (const [lane, l] of lanes) {
         const s = drumSetting(options, user, lane);
         l.gain.gain.rampTo(Tone.dbToGain(s.vol), 0.05);

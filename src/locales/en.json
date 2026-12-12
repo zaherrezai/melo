@@ -647,5 +647,15 @@
   "preset.drumsDry": "Dry studio drums",
   "preset.drumsLatin": "Latin percussion",
   "preset.drumsHand": "Hand drums",
-  "preset.drumsBig": "Big room drums"
+  "preset.drumsBig": "Big room drums",
+  "safe.title": "Melo closed unexpectedly last time",
+  "safe.textPlay": "It stopped while playing. If your song is very heavy, start with an empty song: your song is kept and you can bring it back in Settings.",
+  "safe.textBoot": "It did not finish opening. If it happens again, start with an empty song: your song is kept and you can bring it back in Settings.",
+  "safe.empty": "Start with an empty song",
+  "safe.keep": "Open my song",
+  "safe.kept": "Your song is kept. Settings → Save → Bring back the kept song.",
+  "safe.backupHint": "A song was kept when Melo started safely.",
+  "safe.restore": "Bring back the kept song",
+  "safe.restored": "The kept song is back. The song you had open is now the kept one.",
+  "safe.restoreFailed": "The kept song could not be read."
 }

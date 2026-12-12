@@ -270,3 +270,10 @@ VST/AU plugins cannot run in a browser at all.
 - **Menus** (`openMenu`): stay inside the window, follow their button when the page scrolls, and an old menu's outside-click
   listener never closes a newer menu (that bug closed the second menu opened).
 - PluckSynth voices: never start a voice earlier than a start already planned on it (Tone throws).
+- **Performance (round 10b)**: clips with the same sound and the same own effects share one instrument group (the first such
+  clip is the group's owner); EffectChain makes and wires a core part only when its wet > 0 (a silent Reverb still costs CPU);
+  a drum kit builds a drum's voice on its first hit, in the kit's own audio context. 64 copied clips went from 17,194 audio
+  nodes / 64 convolvers to 513 / 2. That overload froze and crashed the page on Play.
+- **Safe start** (`state/safeStart.ts`): localStorage `melo.guard` = 'boot' while starting (cleared after 4 s), 'play' while
+  playing, cleared on pagehide. If set at start, a notice offers "Start with an empty song"; the song is kept in
+  `melo.project.backup` and Settings → Save can bring it back.

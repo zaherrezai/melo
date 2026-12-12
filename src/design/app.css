@@ -2263,3 +2263,8 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
     gap: 2px;
   }
 }
+
+/* ---------- safe start notice ---------- */
+.safe-start {
+  margin: var(--space-2) var(--space-3) 0;
+}

@@ -112,6 +112,7 @@ function buildSchedule(project: Project, mode: PlayMode, audition: Audition | nu
       endBar = Math.max(endBar, Math.ceil((region.start + region.length) / BEATS_PER_BAR));
     }
     const trackClips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
+    const leaders = new Map<string, string>(); // same sound and effects -> the first clip that has them
     for (const clip of trackClips) {
       endBar = Math.max(endBar, clip.start + clip.length);
       if (!trackPlays(track, anySolo)) continue;
@@ -126,7 +127,16 @@ function buildSchedule(project: Project, mode: PlayMode, audition: Audition | nu
       // Extra effects dropped on this one clip: their own chain, in front of the pattern's and the row's.
       const clipOwn = clip.plugins?.length ? clipBus(track.id, clip.id) : null;
       if (clipOwn) buses.set(clipOwn, { slots: clip.plugins!, to: own ?? track.id });
-      const key = `${track.id}|${pattern.presetId}|${pattern.soundParams || own ? pattern.id : ''}|${clip.effects || clipOwn ? clip.id : 'row'}`;
+      // Clips with the same sound and the same own effects share one instrument: copies of a clip must not each
+      // make their own instrument and effect chain (dozens of copies made playback too heavy and the page crashed).
+      let owner = 'row';
+      if (clipOwn) owner = clip.id;
+      else if (clip.effects) {
+        const sig = JSON.stringify([pattern.presetId, pattern.soundParams ?? null, own ? pattern.id : '', clip.effects]);
+        if (!leaders.has(sig)) leaders.set(sig, clip.id);
+        owner = leaders.get(sig)!;
+      }
+      const key = `${track.id}|${pattern.presetId}|${pattern.soundParams || own ? pattern.id : ''}|${owner}`;
       if (!groups.has(key)) groups.set(key, { presetId: pattern.presetId, params: pattern.soundParams, effects, bus: clipOwn ?? own ?? track.id });
       scheduleClip(clip, pattern, track, trackClips, patterns, key, secPerBeat, notes);
     }
