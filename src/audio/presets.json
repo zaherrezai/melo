@@ -540,6 +540,72 @@
       },
       "volume": -2,
       "category": "guitar"
+    },
+    {
+      "id": "drumsClassic",
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "options": {}
+    },
+    {
+      "id": "drums808",
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "options": {
+        "kickFreq": 42,
+        "kickDecay": 1.1,
+        "kickPitchDecay": 0.08,
+        "kickOctaves": 5,
+        "snareTone": 230,
+        "snareDecay": 0.14,
+        "snareHighpass": 1800,
+        "clapDecay": 0.25,
+        "hatFreq": 420,
+        "hatDecay": 0.035,
+        "openHatDecay": 0.5,
+        "tomLow": 80,
+        "tomHigh": 120,
+        "tomDecay": 0.6,
+        "rimFreq": 800,
+        "hatVolume": -20
+      }
+    },
+    {
+      "id": "drumsLofi",
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "params": {
+        "brightness": 3500
+      },
+      "options": {
+        "kickFreq": 55,
+        "kickDecay": 0.3,
+        "kickOctaves": 4,
+        "snareNoise": "pink",
+        "snareDecay": 0.16,
+        "snareHighpass": 700,
+        "hatFreq": 260,
+        "hatDecay": 0.04,
+        "openHatDecay": 0.25,
+        "hatVolume": -26,
+        "tomDecay": 0.25,
+        "snareLevel": 5
+      }
     }
   ],
   "macros": {

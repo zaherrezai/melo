@@ -7,6 +7,7 @@ import { PitchGroup } from '../../components/PitchGroup';
 import { toast } from '../../components/Toast';
 import { t } from '../../i18n';
 import { engine } from '../../audio/engine';
+import { isDrumSound } from '../../audio/instruments';
 import presets from '../../audio/presets.json';
 import { store, newTrack } from '../../state/store';
 import { BEATS_PER_BAR, defaultEffects, uid, type Clip, type SlideMode, type TrackKind } from '../../models';
@@ -177,7 +178,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     const clip = selectedClip();
     const groups: ToolbarGroupDef[] = [
       { id: 'rows', items: [{ id: 'addRow', icon: 'plus', label: t('arrange.addRow'), showLabel: true, onClick: addRow, disabled: project().tracks.length >= MAX_ROWS }] },
-      PitchGroup(shiftClip, !clip),
+      PitchGroup(shiftClip, !clip || isDrumSound(project().patterns.find((p) => p.id === clip.patternId)?.presetId ?? '')),
       {
         id: 'repeat',
         items: [
@@ -324,7 +325,13 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     return Panel(
       t('arrange.clipSettings', { name: patternName(clip.patternId) }),
       [
-        h('div', { class: 'settings-cols' }, h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.slide')), slideRow, slideLength), h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.effectsForClip')), fxToggle, ...fx)),
+        h(
+          'div',
+          { class: 'settings-cols' },
+          // Drum clips cannot slide (hits have no pitch to glide between).
+          isDrumSound(project().patterns.find((p) => p.id === clip.patternId)?.presetId ?? '') ? null : h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.slide')), slideRow, slideLength),
+          h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.effectsForClip')), fxToggle, ...fx),
+        ),
       ],
       {
         class: 'panel--settings',

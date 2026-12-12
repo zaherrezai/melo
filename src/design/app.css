@@ -1209,3 +1209,102 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
     grid-column: 1 / -1;
   }
 }
+
+/* ---------- beat grid (drums) ---------- */
+.beat {
+  min-width: 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.beat__scroll {
+  overflow-x: auto;
+  background: var(--color-bg);
+}
+.beat__grid {
+  display: grid;
+  grid-template-columns: var(--beat-label-width) repeat(var(--beat-steps), var(--beat-step-size));
+  grid-auto-rows: var(--beat-step-size);
+  gap: var(--beat-gap);
+  padding: var(--beat-gap);
+  width: max-content;
+  user-select: none;
+  touch-action: none;
+}
+.beat__label {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.beat__label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.beat__label:hover,
+.beat__label.is-active {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+.beat__label.is-active {
+  box-shadow: inset 0 0 0 var(--border-width-selected) var(--color-accent);
+}
+.beat__key {
+  font-family: inherit;
+  font-size: 10px;
+  color: var(--color-text-faint);
+}
+.beat__cell {
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+.beat__cell.is-alt {
+  background: var(--color-surface-2);
+}
+.beat__cell.is-beat {
+  box-shadow: inset var(--border-width) 0 0 var(--color-border-strong);
+}
+.beat__cell.is-bar {
+  box-shadow: inset var(--border-width-selected) 0 0 var(--color-border-strong);
+}
+.beat__cell:hover {
+  background: var(--color-surface-3);
+}
+.beat__cell.is-now {
+  background: var(--color-surface-3);
+}
+.beat__cell.is-cursor {
+  outline: var(--border-width) dashed var(--color-text-muted);
+  outline-offset: calc(var(--border-width) * -1);
+}
+.beat__cell.is-on {
+  background: var(--color-track-drums);
+}
+.beat__cell.is-on.is-soft {
+  background: color-mix(in srgb, var(--color-track-drums) 50%, var(--color-surface));
+}
+.beat__cell.is-on.is-now {
+  filter: brightness(1.3);
+}
+.beat-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

@@ -1,3 +1,4 @@
+import { isDrumSound } from './instruments';
 import { Midi } from '@tonejs/midi';
 import type { Project } from '../models';
 import { BEATS_PER_BAR } from '../models';
@@ -52,15 +53,19 @@ export function exportMidi(project: Project): Blob {
   for (const track of project.tracks) {
     const mt = midi.addTrack();
     mt.name = track.name;
-    for (const clip of project.clips.filter((c) => c.trackId === track.id)) {
+    const clips = project.clips.filter((c) => c.trackId === track.id);
+    // A row of drum clips goes on MIDI channel 10 (index 9), where other programs expect drums.
+    if (clips.length && clips.every((c) => isDrumSound(patterns.get(c.patternId)?.presetId ?? ''))) mt.channel = 9;
+    for (const clip of clips) {
       const pattern = patterns.get(clip.patternId);
       if (!pattern) continue;
+      const drums = isDrumSound(pattern.presetId);
       const limit = clip.length * BEATS_PER_BAR;
       for (const n of pattern.notes) {
         if (n.start >= limit) continue;
         const beat = clip.start * BEATS_PER_BAR + n.start;
         mt.addNote({
-          midi: Math.max(0, Math.min(127, n.pitch + clip.transpose)),
+          midi: Math.max(0, Math.min(127, n.pitch + (drums ? 0 : clip.transpose))),
           time: beat * secPerBeat,
           duration: n.duration * secPerBeat,
           velocity: n.velocity,

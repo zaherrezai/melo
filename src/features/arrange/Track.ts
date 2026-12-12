@@ -8,12 +8,14 @@ export const TRACK_COLORS: Record<TrackKind, string> = {
   bass: 'var(--color-track-bass)',
   row3: 'var(--color-track-3)',
   row4: 'var(--color-track-4)',
+  drums: 'var(--color-track-drums)',
 };
 
 export function trackName(track: TrackModel, index: number): string {
   if (track.name) return track.name;
   if (track.kind === 'melody') return t('arrange.row.melody');
   if (track.kind === 'bass') return t('arrange.row.bass');
+  if (track.kind === 'drums') return t('arrange.row.drums');
   return t('arrange.row.n', { n: index + 1 });
 }
 

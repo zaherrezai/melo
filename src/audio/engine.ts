@@ -1,7 +1,7 @@
 import * as Tone from 'tone';
 import presets from './presets.json';
 import { EffectChain } from './effects';
-import { createInstrument, loadSounds, soundReady, type Instrument } from './instruments';
+import { createInstrument, isDrumSound, loadSounds, soundReady, type Instrument } from './instruments';
 import { PluginChain } from './plugins/chain';
 import type { PluginSlot } from './plugins/types';
 import type { Clip, Effects, Pattern, Project, Track } from '../models';
@@ -106,10 +106,16 @@ function scheduleClip(
   const lastStart = Math.max(...list.map((n) => n.start));
   const last = list.filter((n) => n.start === lastStart).sort((a, b) => b.pitch - a.pitch)[0];
 
+  // Drum hits are drums, not pitches: never moved higher/lower and never slid.
+  const drums = isDrumSound(pattern.presetId);
   for (const n of list) {
-    const pitch = n.pitch + clip.transpose;
+    const pitch = drums ? n.pitch : n.pitch + clip.transpose;
     const dur = n.duration * secPerBeat;
     let play: ScheduledNote['play'] = (inst, t) => inst.trigger(pitch, dur, t, n.velocity);
+    if (drums) {
+      out.push({ beat: base + n.start, groupKey: key, play });
+      continue;
+    }
 
     if (clip.slide.mode === 'in' && n === first) {
       const g = Math.min(glideSec, dur * 0.9);

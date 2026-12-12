@@ -1,7 +1,7 @@
 import type { Effects } from './Effects';
 import type { PluginSlot } from '../audio/plugins/types';
 
-export type TrackKind = 'melody' | 'bass' | 'row3' | 'row4';
+export type TrackKind = 'melody' | 'bass' | 'row3' | 'row4' | 'drums';
 
 /** A horizontal row in the Arrange tab. */
 export interface Track {

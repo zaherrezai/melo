@@ -56,6 +56,9 @@
   --black-key-height: 60px;
   --roll-row-height: 16px;
   --roll-beat-width: 48px;
+  --beat-label-width: 96px;
+  --beat-step-size: 26px;
+  --beat-gap: 2px;
   --roll-gutter-width: 64px;
   --roll-height: 320px;
   --arrange-row-height: 56px;
@@ -84,6 +87,7 @@
   --color-track-bass: #2fd3b5;
   --color-track-3: #f5a524;
   --color-track-4: #f472b6;
+  --color-track-drums: #ff7a59;
   --color-key-white: #e9eaee;
   --color-key-black: #1c1d22;
   --color-roll-row-black: #17181c;

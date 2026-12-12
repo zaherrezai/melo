@@ -1,6 +1,7 @@
 import * as Tone from 'tone';
 import presets from './presets.json';
 import type { PluginParam } from './plugins/types';
+import { createDrumKit, type DrumKitOptions } from './drums';
 
 /**
  * Sounds ("instruments"). Every card in the Sound panel is one SoundDef: built-in ones come
@@ -8,14 +9,14 @@ import type { PluginParam } from './plugins/types';
  * played through the same Instrument interface and share the same "Advanced" settings.
  */
 
-export type SoundCategory = 'keys' | 'bass' | 'guitar' | 'strings' | 'winds' | 'synth' | 'other';
-export const SOUND_CATEGORIES: SoundCategory[] = ['keys', 'bass', 'guitar', 'strings', 'winds', 'synth', 'other'];
+export type SoundCategory = 'keys' | 'bass' | 'guitar' | 'strings' | 'winds' | 'synth' | 'drums' | 'other';
+export const SOUND_CATEGORIES: SoundCategory[] = ['keys', 'bass', 'guitar', 'strings', 'winds', 'synth', 'drums', 'other'];
 
 export interface SoundDef {
   id: string;
   icon: string;
   category: SoundCategory;
-  kind: 'sampler' | 'synth' | 'fm' | 'mono' | 'pluck' | 'membrane';
+  kind: 'sampler' | 'synth' | 'fm' | 'mono' | 'pluck' | 'membrane' | 'drums';
   options?: Record<string, unknown>;
   samples?: string; // sample set id (for kind "sampler")
   glide: { oscillator: string };
@@ -36,6 +37,10 @@ export function unregisterPackSounds(packId: string): void {
 }
 export function listSounds(): SoundDef[] {
   return [...sounds.values()];
+}
+/** Drum kits: notes are drums (General MIDI numbers), edited on the beat grid, never moved higher/lower. */
+export function isDrumSound(id: string): boolean {
+  return getSound(id).category === 'drums';
 }
 export function getSound(id: string): SoundDef {
   return sounds.get(id) ?? sounds.get('piano') ?? [...sounds.values()][0];
@@ -133,7 +138,8 @@ export const SOUND_PARAMS: PluginParam[] = [
 /** Which Advanced settings a kind of sound supports. */
 export function soundParamsFor(sound: SoundDef): PluginParam[] {
   const ids =
-    sound.kind === 'sampler' ? ['attack', 'release', 'brightness', 'volume']
+    sound.kind === 'drums' ? ['brightness', 'volume']
+    : sound.kind === 'sampler' ? ['attack', 'release', 'brightness', 'volume']
     : sound.kind === 'pluck' ? ['brightness', 'volume']
     : ['attack', 'decay', 'sustain', 'release', 'brightness', 'detune', 'volume'];
   return SOUND_PARAMS.filter((p) => ids.includes(p.id));
@@ -171,6 +177,29 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
   const sound = getSound(soundId);
   const volume = new Tone.Volume(sound.volume).connect(destination);
   const tone = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0.5 }).connect(volume);
+
+  if (sound.kind === 'drums') {
+    const kit = createDrumKit(sound.options as Partial<DrumKitOptions>, tone);
+    const setDrumParams = (user: Record<string, number> | undefined) => {
+      const v = (id: string) => soundParamValue(sound, user, id);
+      tone.frequency.rampTo(v('brightness'), 0.05);
+      volume.volume.rampTo(sound.volume + v('volume'), 0.05);
+    };
+    setDrumParams(params);
+    return {
+      trigger: (m, _d, t, vel) => kit.hit(m, t, vel),
+      attack: (m, t, vel) => kit.hit(m, t, vel),
+      release: () => undefined,
+      glide: (from, _to, t, _d, _a, _g, vel) => kit.hit(from, t, vel),
+      setParams: setDrumParams,
+      releaseAll: () => undefined,
+      dispose: () => {
+        kit.dispose();
+        tone.dispose();
+        volume.dispose();
+      },
+    };
+  }
 
   const glideVoice = new Tone.Synth({
     oscillator: { type: sound.glide.oscillator as 'sine' },

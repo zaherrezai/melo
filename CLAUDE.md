@@ -14,14 +14,15 @@ src/
   components/  Button, IconButton, Toolbar (+ToolbarGroup, menu), TransportBar, PitchGroup,
                Panel, MacroSlider, PresetCard, Toast, icons, dom helpers
   audio/       engine.ts (only module that plays sound), instruments.ts (sound registry, sample sets,
-               Instrument), soundPresets.ts (styles), packs.ts (sound packs, IndexedDB), effects.ts,
+               Instrument), drums.ts (synthesized drum kits, lanes), beats.ts (ready-made beats),
+               soundPresets.ts (styles), packs.ts (sound packs, IndexedDB), effects.ts,
                export.ts (WAV + MIDI), presets.json (built-in sounds + slider mappings)
     plugins/   types.ts (MeloPlugin), registry.ts, builtin.ts, chain.ts (PluginChain),
                custom.ts (example of our own plugin), wam.ts (Web Audio Modules adapter, stub)
   detection/   pitchTrack.ts (YIN single-voice tracker, used first), basicPitch.ts (detectNotes;
                Basic Pitch model as fallback), recorder.ts (microphone)
   features/
-    studio/    PianoKeyboard, PianoRoll, StudioPage
+    studio/    PianoKeyboard, PianoRoll, BeatGrid (drums), StudioPage
     arrange/   Track, Clip, ArrangePage
     settings/  SettingsPage, PacksPanel
   models/      Note, Effects, Pattern, Clip, Track, Project
@@ -107,6 +108,22 @@ Repeats (×2, ×4) are separate clips with the same `patternId`: notes are share
   removed, its clips play with the piano. To add a pack to the app: put the MP3s in a folder, add it to
   `scripts/build-packs.py`, run it, and it is listed in Settings → Sound packs. Any `.json` pack can also be added
   with "Add pack from file". Only use recordings with a free licence (CC0, CC BY) and fill in `license` and `credits`.
+
+## Drums and beats
+
+- A drum kit is a sound with `category: "drums"` (built-in kits: `kind: "drums"`, made by synthesis in
+  `audio/drums.ts`, settings in `presets.json` → `options`). A pack can add a recorded kit as a `sampler`
+  with `category: "drums"` and one recording per drum note.
+- Drum hits are normal notes whose `pitch` is a General MIDI drum (36 kick, 38 snare, 39 clap, 42 hi-hat,
+  46 open hat, 37 rim, 45 / 50 toms) and `duration` is one step (¼ beat). `DRUM_LANES` is the single list of
+  drums, their order in the grid and their computer keys (A S D F G H J K).
+- When the Studio sound is a drum kit, the piano roll is replaced by `BeatGrid` (same handle: render,
+  setPlayhead, setCursor, setActive). Humming, higher/lower and draw/erase are hidden. Switching between a
+  drum kit and a melody sound with notes on the grid first keeps the notes as a clip, so nothing is lost.
+- Ready beats (`audio/beats.ts`): one bar, 16 characters per drum (`x` hit, `o` soft, `.` rest), repeated
+  over every bar; a beat with `lastBar` (the fill) only replaces the last bar.
+- In the song, drum clips go to a "Drums" row (added if there is room), never move higher/lower or slide,
+  and are written to MIDI channel 10.
 
 ## Plugins (effects and, later, instruments)
 
