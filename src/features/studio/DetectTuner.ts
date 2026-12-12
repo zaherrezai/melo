@@ -13,6 +13,8 @@ export interface DetectTunerProps {
   settings: DetectSettings;
   onFind: (s: DetectSettings) => void; // "Find again"
   onClose: () => void;
+  /** Humming: the speed it was sung at, when it differs from the song's, with a button to use it. */
+  speed?: { mine: number; song: number; onUse: () => void };
 }
 
 /**
@@ -46,6 +48,8 @@ export function DetectTuner(p: DetectTunerProps): HTMLElement {
       label,
     );
   const tech = (text: string) => h('span', { class: 'advanced__tech' }, text);
+  const toggle = (on: boolean, label: string, title: string, onClick: () => void) =>
+    h('button', { type: 'button', class: `chip chip--small${on ? ' is-active' : ''}`, 'aria-pressed': String(on), title, onClick }, `${on ? '✓ ' : ''}${label}`);
 
   function render() {
     const usesModel = s.mode !== 'hum' || s.engine === 'model';
@@ -72,6 +76,17 @@ export function DetectTuner(p: DetectTunerProps): HTMLElement {
       s.mode === 'hum'
         ? h('div', { class: 'chips', role: 'group', 'aria-label': t('tune.engine') }, engineChip('tracker', t('tune.quick')), engineChip('model', t('tune.detailed')))
         : h('p', { class: 'hint' }, t('tune.songPart', { s: MAX_SONG_SECONDS })),
+      s.mode === 'hum'
+        ? h(
+            'div',
+            { class: 'chips', role: 'group' },
+            toggle(s.inKey ?? true, t('tune.inKey'), t('tune.inKeyHint'), () => ((s.inKey = !(s.inKey ?? true)), p.onFind({ ...s }))),
+            toggle(s.findSpeed ?? true, t('tune.findSpeed'), t('tune.findSpeedHint'), () => ((s.findSpeed = !(s.findSpeed ?? true)), p.onFind({ ...s }))),
+          )
+        : '',
+      p.speed && s.mode === 'hum'
+        ? h('div', { class: 'button-row' }, h('span', { class: 'hint' }, t('tune.speedDiff', { mine: p.speed.mine, song: p.speed.song })), Button({ label: t('beat.useSpeed', { n: p.speed.mine }), variant: 'primary', onClick: p.speed.onUse }))
+        : '',
       h('details', { class: 'tuner__fine', open: true }, h('summary', {}, t('tune.fine')), h('p', { class: 'hint' }, t('tune.fineHint')), h('div', { class: 'tuner__grid' }, ...sliders)),
       h(
         'div',

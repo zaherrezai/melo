@@ -4,6 +4,7 @@ import type { Note } from '../models';
 import { BEATS_PER_BAR, MAX_BARS, uid } from '../models';
 import { trackPitch } from './pitchTrack';
 import { MAX_SONG_SECONDS } from './limits';
+import { fitTempo } from './tempo';
 import { MIN_AMPLITUDE, defaultDetectSettings, type DetectSettings } from './settings';
 
 /**
@@ -67,6 +68,9 @@ export interface DetectResult {
   notes: Note[];
   bars: number;
   raw?: RawNote[]; // the notes in seconds, before snapping (used to cut "My voice" from the recording)
+  /** Humming: the speed it was sung at, when it was found (else the song's speed was used). */
+  tempo?: number;
+  key?: { root: number; minor: boolean };
 }
 
 /**
@@ -139,7 +143,7 @@ export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?
     onProgress?.(0.05);
     const raw = trackPitch(await resample(part, TRACK_RATE));
     onProgress?.(0.5);
-    tracked = { ...toMelody(raw, tempo), raw };
+    tracked = { ...toMelody(raw, tempo, { inKey: s.inKey, findSpeed: s.findSpeed }), raw };
     // Enough notes for the length of the recording: done.
     if (tracked.notes.length >= Math.max(1, part.duration * MIN_NOTES_PER_SECOND)) {
       onProgress?.(1);
@@ -150,7 +154,7 @@ export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?
   // 2) Basic Pitch (chosen, or the tracker found too little): keep whichever found more.
   const out = await modelOutput(audio, s.fromSeconds, Infinity, (p) => onProgress?.(0.5 + p * 0.5));
   const events = modelNotes(out, s, true);
-  const fromModel = { ...toMelody(events, tempo, s.minLoudness), raw: events };
+  const fromModel = { ...toMelody(events, tempo, { minAmplitude: s.minLoudness, inKey: s.inKey, findSpeed: s.findSpeed }), raw: events };
   onProgress?.(1);
   return tracked && tracked.notes.length > fromModel.notes.length ? tracked : fromModel;
 }
@@ -162,13 +166,61 @@ export interface RawNote {
   amplitude: number;
 }
 
-/** Keeps one note at a time (humming is a single voice) and snaps to the grid. */
-export function toMelody(events: RawNote[], tempo: number, minAmplitude = MIN_AMPLITUDE): DetectResult {
-  const beatsPerSec = tempo / 60;
+/** Major and minor key profiles (Krumhansl–Kessler): how much each step of the scale is used. */
+const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11];
+const MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10, 11]; // natural minor plus the raised 7th, both common in tunes
+
+/** The key a tune is in (root 0..11 = C..B), from how long each note name sounds. */
+export function findKey(notes: { pitch: number; weight: number }[]): { root: number; minor: boolean; steps: Set<number> } {
+  const hist = new Array(12).fill(0);
+  for (const n of notes) hist[((Math.round(n.pitch) % 12) + 12) % 12] += n.weight;
+  const corr = (prof: number[], root: number) => {
+    const xs = hist;
+    const ys = prof.map((_, i) => prof[(i - root + 12) % 12]);
+    const mx = xs.reduce((a, b) => a + b, 0) / 12;
+    const my = ys.reduce((a, b) => a + b, 0) / 12;
+    let num = 0;
+    let dx = 0;
+    let dy = 0;
+    for (let i = 0; i < 12; i++) {
+      num += (xs[i] - mx) * (ys[i] - my);
+      dx += (xs[i] - mx) ** 2;
+      dy += (ys[i] - my) ** 2;
+    }
+    return num / (Math.sqrt(dx * dy) || 1);
+  };
+  let best = { root: 0, minor: false, score: -Infinity };
+  for (let r = 0; r < 12; r++) {
+    const a = corr(MAJOR, r);
+    const b = corr(MINOR, r);
+    if (a > best.score) best = { root: r, minor: false, score: a };
+    if (b > best.score) best = { root: r, minor: true, score: b };
+  }
+  const steps = new Set((best.minor ? MINOR_STEPS : MAJOR_STEPS).map((d) => (best.root + d) % 12));
+  return { root: best.root, minor: best.minor, steps };
+}
+
+export interface MelodyOptions {
+  minAmplitude?: number;
+  /** Move a slightly out-of-tune note to the nearest note of the tune's key (only notes sung in between two notes). */
+  inKey?: boolean;
+  /** Find the speed of the humming itself and lay the notes on that grid (else the song's speed, from the first note). */
+  findSpeed?: boolean;
+}
+
+/**
+ * Keeps one note at a time (humming is a single voice), fixes out-of-tune notes, finds the speed and snaps to the grid.
+ * Long notes stay long: a note's end is snapped too, not only its start. Louder notes get a higher velocity.
+ */
+export function toMelody(events: RawNote[], tempo: number, opts: MelodyOptions | number = {}): DetectResult {
+  const o: MelodyOptions = typeof opts === 'number' ? { minAmplitude: opts } : opts;
+  const minAmplitude = o.minAmplitude ?? MIN_AMPLITUDE;
   const strong = events.filter((e) => e.amplitude >= minAmplitude).sort((a, b) => a.startTimeSeconds - b.startTimeSeconds);
 
   // Remove overlaps: when two notes overlap, keep the louder one.
-  const mono: RawNote[] = [];
+  let mono: RawNote[] = [];
   for (const e of strong) {
     const prev = mono[mono.length - 1];
     if (prev && e.startTimeSeconds < prev.startTimeSeconds + prev.durationSeconds - 0.03) {
@@ -177,27 +229,62 @@ export function toMelody(events: RawNote[], tempo: number, minAmplitude = MIN_AM
     }
     mono.push(e);
   }
+  // A very short note that only connects two notes (the voice sliding from one to the next) is not a note.
+  mono = mono.filter((e, i) => {
+    const a = mono[i - 1];
+    const b = mono[i + 1];
+    if (!a || !b || e.durationSeconds >= 0.13) return true;
+    const touches = e.startTimeSeconds - (a.startTimeSeconds + a.durationSeconds) < 0.04 && b.startTimeSeconds - (e.startTimeSeconds + e.durationSeconds) < 0.04;
+    const between = (e.pitchMidi - a.pitchMidi) * (b.pitchMidi - e.pitchMidi) > 0;
+    if (touches && between) {
+      a.durationSeconds = e.startTimeSeconds + e.durationSeconds - a.startTimeSeconds;
+      return false;
+    }
+    return true;
+  });
   if (!mono.length) return { notes: [], bars: 2 };
 
-  const offset = mono[0].startTimeSeconds;
-  const snap = (b: number) => Math.round(b / GRID) * GRID;
+  // Out-of-tune notes: a note sung between two notes of the key goes to the nearer one in the key.
+  let key: ReturnType<typeof findKey> | undefined;
+  const pitchOf = (e: RawNote) => Math.round(e.pitchMidi);
+  const pitches = mono.map(pitchOf);
+  if ((o.inKey ?? true) && mono.length >= 5) {
+    key = findKey(mono.map((e) => ({ pitch: e.pitchMidi, weight: Math.min(1.5, e.durationSeconds) })));
+    mono.forEach((e, i) => {
+      const f = (e as RawNote & { pitchFloat?: number }).pitchFloat ?? e.pitchMidi;
+      const p = pitches[i];
+      if (key!.steps.has(((p % 12) + 12) % 12)) return;
+      const cands = [p - 1, p + 1].filter((c) => key!.steps.has(((c % 12) + 12) % 12) && Math.abs(c - f) < 0.85);
+      if (cands.length) pitches[i] = cands.sort((x, y) => Math.abs(x - f) - Math.abs(y - f))[0];
+    });
+  }
+
+  // Speed: from the humming itself (each note start, louder and longer notes count more), or the song's.
+  const starts = mono.map((e) => e.startTimeSeconds);
+  const fit = o.findSpeed && mono.length >= 4 ? fitTempo(starts, mono.map((e) => 0.3 + e.amplitude * Math.sqrt(Math.min(1, e.durationSeconds))), 0.045) : null;
+  const usedTempo = fit?.tempo ?? tempo;
+  const quarter = 60 / usedTempo / 4; // seconds per grid step
+  const origin = fit ? fit.phase + Math.floor((starts[0] - fit.phase) / quarter + 0.5) * quarter : starts[0];
+  const toBeats = (sec: number) => Math.round((sec - origin) / quarter) * GRID;
+
   const notes: Note[] = [];
-  for (const e of mono) {
-    const start = snap((e.startTimeSeconds - offset) * beatsPerSec);
-    const duration = Math.max(GRID, snap(e.durationSeconds * beatsPerSec));
+  mono.forEach((e, i) => {
+    const start = Math.max(0, toBeats(e.startTimeSeconds));
+    const end = Math.max(start + GRID, toBeats(e.startTimeSeconds + e.durationSeconds));
+    const pitch = pitches[i];
     const prev = notes[notes.length - 1];
     if (prev && start < prev.start + prev.duration) {
-      if (start <= prev.start) continue;
+      if (start <= prev.start) return;
       prev.duration = start - prev.start;
     }
     // Merge repeated detections of the same pitch that touch each other.
-    if (prev && prev.pitch === e.pitchMidi && start === prev.start + prev.duration && e.durationSeconds < 0.12) {
-      prev.duration += duration;
-      continue;
+    if (prev && prev.pitch === pitch && start === prev.start + prev.duration && e.durationSeconds < 0.12) {
+      prev.duration = end - prev.start;
+      return;
     }
-    notes.push({ id: uid('n'), pitch: Math.round(e.pitchMidi), start, duration, velocity: Math.min(1, 0.55 + e.amplitude * 0.45) });
-  }
-  return fitBars(notes);
+    notes.push({ id: uid('n'), pitch, start, duration: end - start, velocity: Math.min(1, 0.35 + e.amplitude * 0.65) });
+  });
+  return { ...fitBars(notes), tempo: fit ? usedTempo : undefined, key: key ? { root: key.root, minor: key.minor } : undefined };
 }
 
 function fitBars(notes: Note[]): DetectResult {

@@ -9,6 +9,8 @@ export interface TrackedNote {
   durationSeconds: number;
   pitchMidi: number;
   amplitude: number;
+  /** The sung pitch before rounding (after removing the singer's overall tuning offset). */
+  pitchFloat?: number;
 }
 
 const MIN_HZ = 65;
@@ -188,7 +190,12 @@ export function trackPitch(buffer: AudioBuffer): TrackedNote[] {
   close();
 
   const notes = segs
-    .map((s) => ({ start: s.start * HOP_SECONDS, dur: (s.end - s.start) * HOP_SECONDS, pitch: median(s.values), level: s.level }))
+    // The pitch of a note = the middle of its steady part: the slide into the note and out of it are left out.
+    .map((s) => {
+      const cut = Math.floor(s.values.length * 0.2);
+      const core = s.values.length >= 6 ? s.values.slice(cut, s.values.length - cut) : s.values;
+      return { start: s.start * HOP_SECONDS, dur: (s.end - s.start) * HOP_SECONDS, pitch: median(core), level: s.level };
+    })
     .filter((n) => n.dur >= MIN_NOTE_SECONDS);
   if (!notes.length) return [];
 
@@ -206,6 +213,7 @@ export function trackPitch(buffer: AudioBuffer): TrackedNote[] {
     startTimeSeconds: n.start,
     durationSeconds: n.dur,
     pitchMidi: Math.round(n.pitch - offset),
+    pitchFloat: n.pitch - offset,
     amplitude: Math.min(1, n.level / maxLevel),
   }));
 }

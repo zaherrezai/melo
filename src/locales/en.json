@@ -755,5 +755,10 @@
   "beat.fewer": "Fewer hits",
   "beat.more": "More hits",
   "beat.fromFile": "Mouth drums (a beat)",
-  "studio.recordBeat": "Make a beat with your mouth"
+  "studio.recordBeat": "Make a beat with your mouth",
+  "tune.inKey": "Fix out-of-tune notes",
+  "tune.inKeyHint": "A note sung between two notes goes to the one that fits the tune.",
+  "tune.findSpeed": "Find my speed",
+  "tune.findSpeedHint": "Lays the notes on the speed you hummed at, so the rhythm stays as you sang it.",
+  "tune.speedDiff": "You hummed at speed {mine}; the song is at {song}."
 }

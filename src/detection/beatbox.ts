@@ -1,3 +1,5 @@
+import { fitTempo } from './tempo';
+
 /**
  * Mouth drums ("beatbox") → drum hits on the beat grid. No AI: fixed rules.
  *
@@ -223,37 +225,10 @@ export function detectBeats(x: Float32Array, sr: number, opts: BeatboxOptions = 
   // times a gentle preference for normal speeds. Double speed fits as well as the real one, so the preference decides.
   const times = onsets.map((f) => (f * HOP) / sr);
   const weights = feats.map((c) => c.loud);
-  const phaseFor = (period: number) => {
-    let cx = 0;
-    let cy = 0;
-    times.forEach((t, i) => {
-      const a = (2 * Math.PI * t) / period;
-      cx += weights[i] * Math.cos(a);
-      cy += weights[i] * Math.sin(a);
-    });
-    const ph = (Math.atan2(cy, cx) / (2 * Math.PI)) * period;
-    return ((ph % period) + period) % period;
-  };
-  let tempo = opts.tempo ?? 0;
-  if (!tempo) {
-    let best = 100;
-    let bestScore = -Infinity;
-    for (let bpm = 60; bpm <= 180; bpm += 0.5) {
-      const period = 60 / bpm / 2;
-      const ph = phaseFor(period);
-      let fit = 0;
-      times.forEach((t, i) => {
-        const r = (((t - ph) % period) + period) % period;
-        const err = Math.min(r, period - r);
-        fit += weights[i] * Math.exp(-0.5 * (err / 0.025) ** 2);
-      });
-      const score = fit * Math.exp(-0.5 * (Math.log2(bpm / 100) / 0.5) ** 2);
-      if (score > bestScore) [best, bestScore] = [bpm, score];
-    }
-    tempo = Math.round(best);
-  }
+  const fit = fitTempo(times, weights, 0.025, opts.tempo);
+  const tempo = fit.tempo;
   const stepSec = 60 / tempo / 4;
-  const phase = phaseFor(stepSec * 2);
+  const phase = fit.phase;
   const rawSteps = times.map((t) => Math.round((t - phase) / stepSec));
   const first = Math.min(...rawSteps);
   const loudest = Math.max(...feats.map((c) => c.loud)) || 1;

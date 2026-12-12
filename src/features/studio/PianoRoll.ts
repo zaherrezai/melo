@@ -100,6 +100,8 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
         rx: 3,
         class: 'roll__note',
         'data-id': n.id,
+        // Softer notes look fainter, so loud and quiet parts of a hum can be seen.
+        'fill-opacity': (0.45 + 0.55 * Math.min(1, Math.max(0, n.velocity ?? 0.8))).toFixed(2),
       });
       noteLayer.append(r);
     }

@@ -21,11 +21,15 @@ export interface DetectSettings {
   minNoteMs: number; // shortest note kept
   minLoudness: number; // quietest note kept (Basic Pitch amplitude 0..1)
   fromSeconds: number; // where in the file to start (songs use MAX_SONG_SECONDS from here)
+  /** hum: move notes sung slightly out of tune to the tune's key. */
+  inKey?: boolean;
+  /** hum: find the speed the tune was sung at (else the song's speed, counted from the first note). */
+  findSpeed?: boolean;
 }
 
 export function defaultDetectSettings(mode: DetectMode): DetectSettings {
   return mode === 'hum'
-    ? { mode, engine: 'tracker', onset: 0.35, frame: 0.2, minNoteMs: 90, minLoudness: MIN_AMPLITUDE, fromSeconds: 0 }
+    ? { mode, engine: 'tracker', onset: 0.35, frame: 0.2, minNoteMs: 90, minLoudness: MIN_AMPLITUDE, fromSeconds: 0, inKey: true, findSpeed: true }
     : { mode, engine: 'model', onset: 0.5, frame: 0.3, minNoteMs: 58, minLoudness: SONG_MIN_AMPLITUDE, fromSeconds: 0 };
 }
 

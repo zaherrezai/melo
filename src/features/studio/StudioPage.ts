@@ -788,7 +788,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         },
         settings,
       );
-      showTuner(result.notes.length, audio.duration, settings);
+      showTuner(result.notes.length, audio.duration, settings, result.tempo);
       if (!result.notes.length) toast(t('toast.noNotesFound'), 'error');
       else {
         fitIntoRange(result.notes);
@@ -821,15 +821,17 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     }
   }
 
-  function showTuner(found: number, seconds: number, settings: DetectSettings) {
+  function showTuner(found: number, seconds: number, settings: DetectSettings, mine?: number) {
     if (!lastAudio) return;
     const { audio } = lastAudio;
+    const song = store.project.tempo;
     micNoticeHost.replaceChildren(
       DetectTuner({
         name: lastAudio.name,
         found,
         seconds,
         settings,
+        speed: mine && Math.abs(mine - song) > 3 ? { mine, song, onUse: () => (store.update((p) => (p.tempo = mine)), showTuner(found, seconds, settings, mine)) } : undefined,
         onFind: (next) => void detectFrom(async () => audio, next, lastAudio?.name ?? ''),
         onClose: () => micNoticeHost.replaceChildren(),
       }),
