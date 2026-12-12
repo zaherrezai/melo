@@ -314,3 +314,7 @@ VST/AU plugins cannot run in a browser at all.
 
 - PWA: public/manifest.webmanifest, public/sw.js (network-first pages, cache-first assets, offline after first visit), icons in public/icons, registered in main.ts only top-level on HTTPS/localhost (not in the artifact frame). .github/workflows/pages.yml deploys dist to GitHub Pages on push to master/main.
 - MP3 export: exportMp3 (export.ts) renders, then encodes in a module worker (audio/mp3Worker.ts, @breezystack/lamejs, LGPL, own chunk). Settings: "Save as MP3" + 192/320 kbps select (localStorage melo.mp3kbps).
+
+## Piano roll note editing (Dec 12 2026)
+- Grab zones: `noteNear()` finds the note under or next to the pointer. The end handle is the last `EDGE_IN` = 12 px (at most 40% of the note) plus `EDGE_OUT` = 8 px past the end. The start handle is the first 6 px on notes wider than 24 px (`resizeStart`, the end stays fixed). On thin rows (< 20 px) the rows above and below are checked too.
+- `engine.noteOn` / `playNote` / `noteOff` do nothing before the audio graph exists (no error when previewing before audio start).

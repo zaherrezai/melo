@@ -5,7 +5,8 @@ import { isBlack, PianoKeyboard } from './PianoKeyboard';
 import { t } from '../../i18n';
 
 const GRID = 0.25; // beats (sixteenth)
-const EDGE_PX = 6; // grab zone for resizing a note
+const EDGE_IN = 12; // resize grab zone inside a note's end (px; at most 40% of a short note)
+const EDGE_OUT = 8; // and just past its end, so thin or short notes are easy to grab
 
 export interface PianoRollProps {
   low: number;
@@ -38,6 +39,7 @@ export interface PianoRollHandle {
 type Drag =
   | { kind: 'move'; note: Note; grabBeat: number; grabPitch: number; origStart: number; origPitch: number; moved: boolean }
   | { kind: 'resize'; note: Note; origDuration: number; startX: number }
+  | { kind: 'resizeStart'; note: Note; origStart: number; origDuration: number; startX: number }
   | { kind: 'create'; note: Note; anchor: number }
   | { kind: 'erase' };
 
@@ -181,7 +183,29 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
   };
   const noteFromEvent = (e: PointerEvent): Note | undefined => {
     const id = (e.target as Element).getAttribute?.('data-id');
-    return id ? p.getPattern().notes.find((n) => n.id === id) : undefined;
+    if (id) return p.getPattern().notes.find((n) => n.id === id);
+    return noteNear(local(e)).note;
+  };
+  /**
+   * The note under (or right next to) the pointer and which part of it: notes are thin, so the row above
+   * and below count too when rows are small, and the ends have a wide grab zone (also just outside the note).
+   */
+  const noteNear = ({ x, y }: { x: number; y: number }): { note?: Note; part: 'start' | 'end' | 'body' } => {
+    const rowPitch = pitchAt(y);
+    const slack = rowH < 20 ? 1 : 0;
+    let best: { note: Note; part: 'start' | 'end' | 'body'; score: number } | undefined;
+    for (const n of p.getPattern().notes) {
+      const dp = Math.abs(n.pitch - rowPitch);
+      if (dp > slack) continue;
+      const x0 = n.start * beatW;
+      const x1 = (n.start + n.duration) * beatW;
+      if (x < x0 - 4 || x > x1 + EDGE_OUT) continue;
+      const zone = Math.min(EDGE_IN, (x1 - x0) * 0.4);
+      const part = x >= x1 - zone ? 'end' : x <= x0 + Math.min(6, (x1 - x0) * 0.2) && x1 - x0 > 24 ? 'start' : 'body';
+      const score = dp * 1000 + (x > x1 ? x - x1 : x < x0 ? x0 - x : 0);
+      if (!best || score < best.score) best = { note: n, part, score };
+    }
+    return best ? { note: best.note, part: best.part } : { part: 'body' };
   };
   const removeNote = (note: Note) => {
     const pat = p.getPattern();
@@ -202,7 +226,8 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
     }
     grid.setPointerCapture(e.pointerId);
     const { x, y } = local(e);
-    const note = noteFromEvent(e);
+    const near = noteNear({ x, y });
+    const note = near.note ?? noteFromEvent(e);
     const pat = p.getPattern();
 
     if (p.getTool() === 'erase') {
@@ -215,8 +240,8 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
     }
 
     if (note) {
-      const rightEdge = (note.start + note.duration) * beatW;
-      if (rightEdge - x <= EDGE_PX) drag = { kind: 'resize', note, origDuration: note.duration, startX: x };
+      if (near.note === note && near.part === 'end') drag = { kind: 'resize', note, origDuration: note.duration, startX: x };
+      else if (near.note === note && near.part === 'start') drag = { kind: 'resizeStart', note, origStart: note.start, origDuration: note.duration, startX: x };
       else drag = { kind: 'move', note, grabBeat: beatAt(x), grabPitch: pitchAt(y), origStart: note.start, origPitch: note.pitch, moved: false };
       p.onPreview(note.pitch);
       return;
@@ -234,8 +259,8 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
   grid.addEventListener('pointermove', (e) => {
     const { x, y } = local(e);
     if (!drag) {
-      const note = noteFromEvent(e);
-      grid.style.cursor = p.getTool() === 'erase' ? 'not-allowed' : note && (note.start + note.duration) * beatW - x <= EDGE_PX ? 'ew-resize' : note ? 'grab' : 'crosshair';
+      const near = noteNear({ x, y });
+      grid.style.cursor = p.getTool() === 'erase' ? 'not-allowed' : near.note && near.part !== 'body' ? 'ew-resize' : near.note ? 'grab' : 'crosshair';
       return;
     }
     const total = editableBeats();
@@ -263,6 +288,14 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
       const d = Math.round((drag.origDuration + (x - drag.startX) / beatW) / GRID) * GRID;
       n.duration = Math.max(GRID, Math.min(total - n.start, d));
       drawNotes();
+    } else if (drag.kind === 'resizeStart') {
+      // the left end: the note's end stays put
+      const n = drag.note;
+      const end = drag.origStart + drag.origDuration;
+      const st = Math.round((drag.origStart + (x - drag.startX) / beatW) / GRID) * GRID;
+      n.start = Math.max(0, Math.min(end - GRID, st));
+      n.duration = end - n.start;
+      drawNotes();
     } else if (drag.kind === 'create') {
       const end = Math.ceil(beatAt(x) / GRID) * GRID;
       const n = drag.note;
@@ -273,7 +306,7 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
 
   const finish = () => {
     if (!drag) return;
-    if (drag.kind === 'resize' || drag.kind === 'create') lastDuration = drag.note.duration;
+    if (drag.kind === 'resize' || drag.kind === 'resizeStart' || drag.kind === 'create') lastDuration = drag.note.duration;
     drag = null;
     p.onCommit();
   };

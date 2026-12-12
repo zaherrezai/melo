@@ -567,17 +567,19 @@ class Engine {
 
   async noteOn(presetId: string, midi: number): Promise<void> {
     await this.unlock();
+    if (!this.master) return; // audio could not start (no user gesture yet)
     void loadSounds([presetId]);
     this.previewInstrument(presetId).attack(midi, Tone.now(), 0.8);
   }
 
   noteOff(presetId: string, midi: number): void {
-    if (!this.started) return;
+    if (!this.started || !this.master) return;
     this.previewInstrument(presetId).release(midi, Tone.now());
   }
 
   async playNote(presetId: string, midi: number, beats = 0.5): Promise<void> {
     await this.unlock();
+    if (!this.master) return;
     const sec = (beats * 60) / this.getProject().tempo;
     this.previewInstrument(presetId).trigger(midi, sec, Tone.now(), 0.8);
   }
