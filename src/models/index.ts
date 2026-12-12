@@ -10,3 +10,5 @@ export function uid(prefix = 'id'): string {
 }
 
 export const BEATS_PER_BAR = 4;
+/** Longest clip, in bars. */
+export const MAX_BARS = 64;

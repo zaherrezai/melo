@@ -176,6 +176,36 @@ export const SWEEP: MeloPlugin = {
   },
 };
 
+/** A strong, warm overdrive for a slot (Grit in the fixed chain is the gentle one). */
+export const CRUNCH: MeloPlugin = {
+  id: 'melo.crunch',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'crunch',
+  techName: 'Overdrive / Distortion',
+  icon: 'lead',
+  simple: { param: 'drive', low: 'plugin.simple.gentle', high: 'plugin.simple.strong' },
+  params: [
+    { id: 'drive', name: 'Drive', min: 0, max: 1, default: 0.6, unit: '%' },
+    { id: 'tone', name: 'Tone (post filter)', min: 500, max: 12000, default: 4000, unit: 'Hz', curve: 'exp' },
+    { id: 'level', name: 'Output level', min: -24, max: 0, default: -8, unit: 'dB' },
+    { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 1, unit: '%' },
+  ],
+  create() {
+    const pre = new Tone.Gain(Tone.dbToGain(12)); // drives the shaper harder than Grit can
+    const dist = new Tone.Distortion({ distortion: 0.6, wet: 1, oversample: '4x' });
+    const post = new Tone.Filter({ type: 'lowpass', frequency: 4000, rolloff: -24 });
+    const out = new Tone.Gain(Tone.dbToGain(-8));
+    pre.chain(dist, post, out);
+    return instance(
+      pre,
+      out,
+      { drive: (v) => (dist.distortion = v), tone: ramp(post.frequency), level: (v) => void out.gain.rampTo(Tone.dbToGain(v), 0.05), wet: ramp(dist.wet) },
+      [pre, dist, post, out],
+    );
+  },
+};
+
 export const EVEN: MeloPlugin = {
   id: 'melo.even',
   kind: 'effect',
@@ -217,5 +247,5 @@ let registered = false;
 export function registerBuiltinPlugins(): void {
   if (registered) return;
   registered = true;
-  [SPACE, ECHO, GRIT, TONE, SHIMMER, WOBBLE, SWEEP, EVEN].forEach(registerPlugin);
+  [SPACE, ECHO, GRIT, TONE, CRUNCH, SHIMMER, WOBBLE, SWEEP, EVEN].forEach(registerPlugin);
 }

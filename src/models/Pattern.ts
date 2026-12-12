@@ -11,5 +11,5 @@ export interface Pattern {
   presetId: string; // instrument sound
   soundParams?: Record<string, number>; // the sound's own "Advanced" settings (attack, release, ...)
   effects: Effects; // the sound chosen in Studio; becomes the row sound when dropped on an empty row
-  plugins?: PluginSlot[]; // extra effects chosen in Studio; also copied to an empty row
+  plugins?: PluginSlot[]; // extra effects chosen in Studio; they play with every clip of this pattern
 }

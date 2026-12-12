@@ -600,7 +600,7 @@ html[dir='rtl'] .macro__input::-moz-range-track {
 }
 @media (min-width: 1024px) {
   .studio__bottom {
-    grid-template-columns: 3fr 2fr;
+    grid-template-columns: 1fr 1fr;
   }
 }
 
@@ -1431,6 +1431,102 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 }
 @media (min-width: 1024px) {
   .studio__bottom > :first-child {
-    grid-row: span 2;
+    grid-column: 1 / -1; /* Sound on top; Palette and Effects side by side below it */
   }
+}
+
+/* ruler with bar numbers and the loop range */
+.roll__grid-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.roll__ruler {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.roll__corner {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--roll-ruler-height);
+  background: var(--color-surface);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+.roll__ruler-bg {
+  fill: var(--color-surface);
+}
+.roll__ruler-loop {
+  fill: var(--color-accent);
+  fill-opacity: 0.45;
+}
+.roll__ruler-tick {
+  stroke: var(--color-border-strong);
+}
+.roll__ruler-label {
+  fill: var(--color-text-muted);
+  font-size: 11px;
+  font-family: inherit;
+}
+.roll__loop {
+  fill: var(--color-accent);
+  fill-opacity: 0.08;
+  pointer-events: none;
+}
+.roll__scroll {
+  resize: vertical;
+  min-height: calc(var(--roll-height) / 2);
+}
+
+/* zoom buttons in the melody panel header */
+.zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.zoom__group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+.zoom__axis {
+  font-size: var(--fs-label);
+  color: var(--color-text-muted);
+  padding-inline: var(--space-1);
+}
+.zoom .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+/* bars number box in the toolbar */
+.tb-bars {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-label);
+  color: var(--color-text-muted);
+}
+.tb-bars input {
+  width: 52px;
+  height: 28px;
+  padding: 0 var(--space-1);
+  text-align: center;
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  font: inherit;
+}
+
+/* "Listen to:" source chips above the palette */
+.listen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }

@@ -9,7 +9,7 @@ import { t } from '../../i18n';
 import { engine, trackPlays } from '../../audio/engine';
 import { isDrumSound } from '../../audio/instruments';
 import presets from '../../audio/presets.json';
-import { store, newTrack } from '../../state/store';
+import { store, newTrack, placeWithStudioEffects } from '../../state/store';
 import { BEATS_PER_BAR, defaultEffects, uid, type Clip, type SlideMode, type TrackKind } from '../../models';
 import { effectSliders } from '../studio/StudioPage';
 import { ClipView } from './Clip';
@@ -56,12 +56,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     const start = freeStart(trackId, bar, pattern.bars);
     if (start === null) return toast(t('toast.noSpace'), 'error');
     const clip: Clip = { id: uid('c'), trackId, patternId, start, length: pattern.bars, transpose: 0, slide: { mode: 'off', length: 0.3 } };
-    store.update((p) => {
-      const track = p.tracks.find((tr) => tr.id === trackId);
-      // The first clip on an empty row brings the sound it was made with.
-      if (track && !p.clips.some((c) => c.trackId === trackId)) track.effects = { ...pattern.effects };
-      p.clips.push(clip);
-    });
+    store.update((p) => placeWithStudioEffects(p, clip, pattern));
     store.setUi({ selection: { type: 'clip', id: clip.id } });
   }
 

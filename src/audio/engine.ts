@@ -4,7 +4,7 @@ import { EffectChain } from './effects';
 import { createInstrument, isDrumSound, loadSounds, soundReady, type Instrument } from './instruments';
 import { PluginChain } from './plugins/chain';
 import type { PluginSlot } from './plugins/types';
-import type { Clip, Effects, Pattern, Project, Track } from '../models';
+import type { Clip, Effects, Note, Pattern, Project, Track } from '../models';
 import { BEATS_PER_BAR } from '../models';
 
 /**
@@ -27,9 +27,15 @@ interface ScheduledNote {
 
 interface BuiltSchedule {
   groups: Map<string, { presetId: string; params?: Record<string, number>; effects: Effects; bus: string }>;
-  buses: Map<string, PluginSlot[]>; // one insert chain per row (or the Studio)
+  buses: Map<string, BusInfo>; // one insert chain per row (or the Studio), plus one per clip pattern with its own extra effects
   notes: ScheduledNote[];
   lengthBeats: number;
+}
+
+/** An insert chain; `to` is the bus it feeds (null = master). */
+interface BusInfo {
+  slots: PluginSlot[];
+  to: string | null;
 }
 
 const SLIDE = presets.slide;
@@ -38,7 +44,8 @@ const STUDIO_BUS = 'studio';
 /*
  * Signal flow (where plugins sit):
  *   instrument -> core effects (Space/Echo/Grit/Tone of the clip or row)
- *              -> row insert slots (track.plugins; in Studio: draft.plugins)
+ *              -> clip insert slots (pattern.plugins, chosen in Studio and saved with the clip)
+ *              -> row insert slots (track.plugins)
  *              -> master slots (project.masterPlugins) -> speakers / WAV file
  */
 
@@ -49,7 +56,15 @@ function clipNotes(pattern: Pattern, clip: Pick<Clip, 'length'>) {
   return pattern.notes.filter((n) => n.start < limit).slice().sort((a, b) => a.start - b.start || a.pitch - b.pitch);
 }
 
-function buildSchedule(project: Project, mode: PlayMode): BuiltSchedule {
+/** Notes played instead of the Studio clip while listening to the Sound Palette (a short loop or a test phrase). */
+export interface Audition {
+  notes: Pick<Note, 'pitch' | 'start' | 'duration' | 'velocity'>[];
+  lengthBeats: number;
+}
+
+const patternBus = (trackId: string, patternId: string) => `${trackId}>${patternId}`;
+
+function buildSchedule(project: Project, mode: PlayMode, audition: Audition | null = null): BuiltSchedule {
   const secPerBeat = 60 / project.tempo;
   const groups: BuiltSchedule['groups'] = new Map();
   const buses: BuiltSchedule['buses'] = new Map();
@@ -59,19 +74,19 @@ function buildSchedule(project: Project, mode: PlayMode): BuiltSchedule {
     const p = project.draft;
     const key = 'studio';
     groups.set(key, { presetId: p.presetId, params: p.soundParams, effects: p.effects, bus: STUDIO_BUS });
-    buses.set(STUDIO_BUS, p.plugins ?? []);
-    for (const n of p.notes) {
+    buses.set(STUDIO_BUS, { slots: p.plugins ?? [], to: null });
+    for (const n of audition?.notes ?? p.notes) {
       const dur = n.duration * secPerBeat;
       notes.push({ beat: n.start, groupKey: key, play: (inst, t) => inst.trigger(n.pitch, dur, t, n.velocity) });
     }
-    return { groups, buses, notes, lengthBeats: p.bars * BEATS_PER_BAR };
+    return { groups, buses, notes, lengthBeats: audition?.lengthBeats ?? p.bars * BEATS_PER_BAR };
   }
 
   const patterns = new Map(project.patterns.map((p) => [p.id, p]));
   let endBar = 0;
   const anySolo = project.tracks.some((tr) => tr.solo);
   for (const track of project.tracks) {
-    buses.set(track.id, track.plugins ?? []);
+    buses.set(track.id, { slots: track.plugins ?? [], to: null });
     const trackClips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
     for (const clip of trackClips) {
       endBar = Math.max(endBar, clip.start + clip.length);
@@ -81,8 +96,11 @@ function buildSchedule(project: Project, mode: PlayMode): BuiltSchedule {
       const effects = clip.effects ?? track.effects;
       // Clips with their own effects get their own chain; others share the row chain.
       // A clip whose sound has its own Advanced settings gets its own instrument too.
-      const key = `${track.id}|${pattern.presetId}|${pattern.soundParams ? pattern.id : ''}|${clip.effects ? clip.id : 'row'}`;
-      if (!groups.has(key)) groups.set(key, { presetId: pattern.presetId, params: pattern.soundParams, effects, bus: track.id });
+      // Extra effects saved with the clip in Studio get their own chain in front of the row's.
+      const own = pattern.plugins?.length ? patternBus(track.id, pattern.id) : null;
+      if (own && !buses.has(own)) buses.set(own, { slots: pattern.plugins!, to: track.id });
+      const key = `${track.id}|${pattern.presetId}|${pattern.soundParams || own ? pattern.id : ''}|${clip.effects ? clip.id : 'row'}`;
+      if (!groups.has(key)) groups.set(key, { presetId: pattern.presetId, params: pattern.soundParams, effects, bus: own ?? track.id });
       scheduleClip(clip, pattern, track, trackClips, patterns, key, secPerBeat, notes);
     }
   }
@@ -206,7 +224,39 @@ class Engine {
     return () => this.listeners.delete(fn);
   }
 
+  private audition: Audition | null = null;
+  private forceLoop = false;
+
+  /** True while a Sound Palette loop (not the normal Play) is playing. */
+  get isListening(): boolean {
+    return this.isPlaying && this.mode === 'pattern' && this.audition !== null;
+  }
+
+  /**
+   * Loops the Studio sound on other notes: a marked part of the clip or a test phrase.
+   * Calling it again while it plays switches the notes at once.
+   */
+  async listen(audition: Audition): Promise<void> {
+    this.audition = audition;
+    if (this.isPlaying && this.mode === 'pattern') {
+      this.reschedule();
+      return;
+    }
+    await this.start('pattern', true);
+  }
+
+  /** Normal playback of the Studio clip or the song. */
   async play(mode: PlayMode): Promise<void> {
+    this.audition = null;
+    if (this.isPlaying && this.mode === mode) {
+      this.reschedule();
+      return;
+    }
+    await this.start(mode, false);
+  }
+
+  private async start(mode: PlayMode, forceLoop: boolean): Promise<void> {
+    this.forceLoop = forceLoop;
     await this.unlock();
     await loadSounds(usedSounds(this.getProject()));
     if (this.isPlaying && this.mode === mode) return;
@@ -273,7 +323,7 @@ class Engine {
     const tr = Tone.getTransport();
     tr.cancel(0);
     tr.bpm.value = project.tempo;
-    const built = buildSchedule(project, this.mode);
+    const built = buildSchedule(project, this.mode, this.mode === 'pattern' ? this.audition : null);
     this.lengthBeats = built.lengthBeats;
 
     // Reuse groups whose key and sound are unchanged; dispose the rest after their tails ring out.
@@ -295,7 +345,7 @@ class Engine {
         existing.inst.setParams(info.params);
         existing.inst.setPalette(info.effects.palette);
       } else {
-        const chain = new EffectChain(info.effects, this.bus(info.bus, built.buses.get(info.bus) ?? []).input);
+        const chain = new EffectChain(info.effects, this.bus(info.bus, built.buses).input);
         this.groups.set(key, { presetId: info.presetId, chain, inst: createInstrument(info.presetId, chain.input, info.params, info.effects.palette) });
       }
     }
@@ -310,8 +360,10 @@ class Engine {
 
     const endTicks = `${Math.round(this.lengthBeats * ppq)}i`;
     tr.setLoopPoints(0, endTicks);
-    tr.loop = project.loop;
-    if (!project.loop) {
+    const loop = project.loop || (this.forceLoop && this.audition !== null);
+    tr.loop = loop;
+    if (tr.ticks >= Math.round(this.lengthBeats * ppq)) tr.ticks = 0; // a shorter loop than where we are
+    if (!loop) {
       tr.schedule((time) => {
         Tone.getDraw().schedule(() => this.stop(), time);
       }, endTicks);
@@ -319,11 +371,12 @@ class Engine {
   }
 
   /** The insert chain of a row (created on first use). */
-  private bus(key: string, slots: PluginSlot[]): PluginChain {
+  private bus(key: string, all: Map<string, BusInfo>): PluginChain {
     let chain = this.buses.get(key);
     if (!chain) {
-      chain = new PluginChain(slots);
-      chain.output.connect(this.master!);
+      const info = all.get(key) ?? { slots: [], to: null };
+      chain = new PluginChain(info.slots);
+      chain.output.connect(info.to ? this.bus(info.to, all).input : this.master!);
       this.buses.set(key, chain);
     }
     return chain;
@@ -336,6 +389,8 @@ class Engine {
     this.masterChain?.update(project.masterPlugins ?? []);
     this.buses.get(STUDIO_BUS)?.update(project.draft.plugins ?? []);
     for (const track of project.tracks) this.buses.get(track.id)?.update(track.plugins ?? []);
+    for (const track of project.tracks)
+      for (const pattern of project.patterns) this.buses.get(patternBus(track.id, pattern.id))?.update(pattern.plugins ?? []);
   }
 
   get positionBeats(): number {
@@ -362,7 +417,7 @@ class Engine {
   // ----- keyboard and preset preview (Studio) -----
 
   private previewInstrument(presetId: string): Instrument {
-    if (!this.previewChain) this.previewChain = new EffectChain(this.getProject().draft.effects, this.bus(STUDIO_BUS, this.getProject().draft.plugins ?? []).input);
+    if (!this.previewChain) this.previewChain = new EffectChain(this.getProject().draft.effects, this.bus(STUDIO_BUS, new Map([[STUDIO_BUS, { slots: this.getProject().draft.plugins ?? [], to: null }]])).input);
     let inst = this.previewInsts.get(presetId);
     // A synth stand-in was used while samples loaded: swap in the real sound.
     if (inst?.fallback && soundReady(presetId)) {
@@ -424,12 +479,12 @@ export async function renderSong(project: Project, tailSeconds = 3): Promise<Aud
     master.output.connect(new Tone.Gain(0.9).connect(new Tone.Limiter(-1).connect(destination)));
     ready.push(master.ready());
     const buses = new Map<string, PluginChain>();
-    for (const [key, slots] of built.buses) {
-      const bus = new PluginChain(slots);
-      bus.output.connect(master.input);
+    for (const [key, info] of built.buses) {
+      const bus = new PluginChain(info.slots);
       buses.set(key, bus);
       ready.push(bus.ready());
     }
+    for (const [key, info] of built.buses) buses.get(key)!.output.connect((info.to && buses.get(info.to)?.input) || master.input);
     for (const [key, info] of built.groups) {
       const chain = new EffectChain(info.effects, buses.get(info.bus)?.input ?? master.input);
       ready.push(chain.ready());

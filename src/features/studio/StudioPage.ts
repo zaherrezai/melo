@@ -6,7 +6,7 @@ import { PresetCard } from '../../components/PresetCard';
 import { PitchGroup } from '../../components/PitchGroup';
 import { toast } from '../../components/Toast';
 import { t, type TextKey } from '../../i18n';
-import { engine } from '../../audio/engine';
+import { engine, type Audition } from '../../audio/engine';
 import { isDrumSound, getSound, listSounds, soundParamsFor, soundParamValue, SOUND_CATEGORIES, type SoundCategory } from '../../audio/instruments';
 import { isPresetActive, presetsFor } from '../../audio/soundPresets';
 import { onPacksChanged } from '../../audio/packs';
@@ -15,15 +15,18 @@ import { icon as iconSvg } from '../../components/icons';
 import presets from '../../audio/presets.json';
 import { micErrorStatus, micStatus, startRecording, type MicStatus, type Recording } from '../../detection/recorder';
 import { MicNotice } from '../../components/MicNotice';
+import type { DetectMode } from '../../detection/basicPitch';
+import { MAX_SONG_SECONDS } from '../../detection/limits';
 import { PaletteControls } from '../../components/PaletteControls';
 import { Button } from '../../components/Button';
+import { IconButton } from '../../components/IconButton';
 import { store, newPattern } from '../../state/store';
-import { EFFECT_KEYS, BEATS_PER_BAR, uid, type Clip, type Effects, type Note, type Pattern } from '../../models';
-import { PianoRoll } from './PianoRoll';
+import { EFFECT_KEYS, BEATS_PER_BAR, MAX_BARS, uid, type Clip, type Effects, type Note, type Pattern } from '../../models';
+import { PianoRoll, type LoopRange, type PianoRollHandle } from './PianoRoll';
 import { BeatGrid } from './BeatGrid';
 import { DRUM_KEYS, DRUM_LANES } from '../../audio/drums';
-import { BEATS } from '../../audio/beats';
-import { newTrack } from '../../state/store';
+import { BEATS, type Beat } from '../../audio/beats';
+import { newTrack, placeWithStudioEffects } from '../../state/store';
 import { trackName } from '../arrange/Track';
 import { PluginSlots } from '../../components/PluginSlots';
 import { AdvancedPanel } from '../../components/AdvancedPanel';
@@ -32,7 +35,6 @@ import { resolveEffectParams } from '../../audio/effects';
 
 const ROLL_LOW = 36; // C2
 const ROLL_HIGH = 84; // C6
-const MAX_BARS = 8;
 const MAX_RECORD_SECONDS = 30;
 const GRID = 0.25;
 const UNDO_LIMIT = 50;
@@ -44,8 +46,69 @@ const KEY_SEMITONES: Record<string, number> = {
   KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16,
 };
 
+/** Zoom steps: width of one beat, height of one note row, size of one drum step (px). */
+const ZOOM_X = [24, 32, 48, 64, 96, 128];
+const ZOOM_Y = [10, 12, 16, 20, 24, 28];
+const BEAT_STEP = [16, 20, 26, 32, 40, 48];
+const ZOOM_KEY = 'melo.zoom';
+type Zoom = { x: number; y: number };
+
+function loadZoom(): Zoom {
+  try {
+    const z = JSON.parse(localStorage.getItem(ZOOM_KEY) ?? '') as Zoom;
+    const ok = (i: unknown, list: number[]) => Number.isInteger(i) && (i as number) >= 0 && (i as number) < list.length;
+    if (ok(z.x, ZOOM_X) && ok(z.y, ZOOM_Y)) return z;
+  } catch {
+    /* no saved zoom */
+  }
+  return { x: 2, y: 2 }; // the sizes in tokens.css
+}
+
+function applyZoom(z: Zoom) {
+  const root = document.documentElement.style;
+  root.setProperty('--roll-beat-width', `${ZOOM_X[z.x]}px`);
+  root.setProperty('--roll-row-height', `${ZOOM_Y[z.y]}px`);
+  root.setProperty('--beat-step-size', `${BEAT_STEP[z.x]}px`);
+  try {
+    localStorage.setItem(ZOOM_KEY, JSON.stringify(z));
+  } catch {
+    /* storage blocked: zoom still works for this visit */
+  }
+}
+
+/** What "Listen in a loop" plays with the Studio sound. */
+type ListenSource = 'whole' | 'marked' | 'oneNote' | 'chord' | 'arp' | 'bassLine' | 'beat';
+const MELODY_SOURCES: ListenSource[] = ['whole', 'marked', 'oneNote', 'chord', 'arp', 'bassLine'];
+const DRUM_SOURCES: ListenSource[] = ['whole', 'beat'];
+type PhraseNote = Audition['notes'][number];
+const phrase = (root: number, steps: [number, number, number][]): PhraseNote[] =>
+  steps.map(([semi, start, duration]) => ({ pitch: root + semi, start, duration, velocity: 0.8 }));
+/** Short test phrases (semitones above the root, start, length in beats); each one is one bar long. */
+const PHRASES: Record<'oneNote' | 'chord' | 'arp' | 'bassLine', [number, number, number][]> = {
+  oneNote: [[0, 0, 2]],
+  chord: [[0, 0, 3], [4, 0, 3], [7, 0, 3]],
+  arp: [[0, 0, 0.5], [4, 0.5, 0.5], [7, 1, 0.5], [12, 1.5, 0.5], [7, 2, 0.5], [4, 2.5, 0.5], [0, 3, 1]],
+  bassLine: [[0, 0, 0.75], [0, 0.75, 0.25], [12, 1, 0.5], [0, 1.5, 0.5], [7, 2, 0.75], [5, 2.75, 0.25], [7, 3, 1]],
+};
+
+/** One bar of a ready-made beat as drum hits, starting at `fromBeat`. */
+function beatNotes(beat: Beat, bar: number): Note[] {
+  const stepsPerBar = BEATS_PER_BAR / GRID;
+  const out: Note[] = [];
+  for (const lane of DRUM_LANES) {
+    const steps = beat.lanes[lane.id];
+    if (!steps) continue;
+    [...steps].forEach((c, i) => {
+      if (c === '.' || i >= stepsPerBar) return;
+      out.push({ id: uid('n'), pitch: lane.pitch, start: (bar * stepsPerBar + i) * GRID, duration: GRID, velocity: c === 'o' ? 0.45 : 0.9 });
+    });
+  }
+  return out;
+}
+
 type RecState = { kind: 'idle' } | { kind: 'recording'; rec: Recording; startedAt: number } | { kind: 'detecting'; pct: number };
 type Snapshot = { notes: Note[]; bars: number };
+type IconButtonDef = Parameters<typeof IconButton>[0];
 
 export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   let rec: RecState = { kind: 'idle' };
@@ -158,16 +221,40 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   window.addEventListener('keyup', onKeyboard);
   window.addEventListener('keydown', onUndoKey);
 
-  const roll = PianoRoll({
-    low: ROLL_LOW,
-    high: ROLL_HIGH,
-    getPattern: draft,
-    getTool: () => store.ui.tool,
-    onPreview: (m) => void engine.playNote(draft().presetId, m, 0.5),
-    onCommit: () => commit(),
-    onKeyDown: keyDown,
-    onKeyUp: keyUp,
-  });
+  // ---- zoom and the marked loop part ----
+  let zoom = loadZoom();
+  applyZoom(zoom);
+  let loopRange: LoopRange | null = null;
+  let listenSource: ListenSource = 'whole';
+
+  const makeRoll = (): PianoRollHandle =>
+    PianoRoll({
+      low: ROLL_LOW,
+      high: ROLL_HIGH,
+      getPattern: draft,
+      getTool: () => store.ui.tool,
+      onPreview: (m) => void engine.playNote(draft().presetId, m, 0.5),
+      onCommit: () => commit(),
+      onKeyDown: keyDown,
+      onKeyUp: keyUp,
+      getLoop: () => loopRange,
+      onLoopChange: (range) => {
+        loopRange = range;
+        // Marking a part means "listen to this part"; clearing it goes back to the whole clip.
+        if (range) listenSource = 'marked';
+        else if (listenSource === 'marked') listenSource = 'whole';
+        renderPalette();
+        relisten();
+      },
+    });
+  let roll = makeRoll();
+
+  function setZoom(next: Zoom) {
+    zoom = { x: Math.max(0, Math.min(ZOOM_X.length - 1, next.x)), y: Math.max(0, Math.min(ZOOM_Y.length - 1, next.y)) };
+    applyZoom(zoom);
+    if (!drums()) roll = makeRoll(); // the piano roll reads its sizes when it is made
+    renderEditorPanel(true);
+  }
 
   const beatGrid = BeatGrid({
     getPattern: () => draft(),
@@ -223,17 +310,42 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     const file = fileInput.files?.[0];
     fileInput.value = '';
     if (!file || rec.kind !== 'idle') return;
-    void detectFrom(async () => {
-      const ctx = new AudioContext();
-      try {
-        return await ctx.decodeAudioData(await file.arrayBuffer());
-      } finally {
-        void ctx.close();
-      }
-    });
+    // Ask what is in the file: one voice and a full song need different note finders.
+    const choose = (mode: DetectMode) => {
+      micNoticeHost.replaceChildren();
+      void detectFrom(async () => {
+        const ctx = new AudioContext();
+        try {
+          return await ctx.decodeAudioData(await file.arrayBuffer());
+        } finally {
+          void ctx.close();
+        }
+      }, mode);
+    };
+    micNoticeHost.replaceChildren(
+      h(
+        'div',
+        { class: 'notice' },
+        h('span', { class: 'notice__icon', html: iconSvg('note') }),
+        h(
+          'div',
+          { class: 'notice__text' },
+          h('strong', {}, t('detect.ask', { name: file.name })),
+          h('p', {}, t('detect.askHint')),
+          h(
+            'div',
+            { class: 'button-row' },
+            Button({ label: t('detect.hum'), icon: 'mic', onClick: () => choose('hum') }),
+            Button({ label: t('detect.songMelody'), icon: 'lead', onClick: () => choose('songMelody') }),
+            Button({ label: t('detect.song'), icon: 'layers', onClick: () => choose('song') }),
+            Button({ label: t('mic.close'), variant: 'subtle', onClick: () => micNoticeHost.replaceChildren() }),
+          ),
+        ),
+      ),
+    );
   });
 
-  async function detectFrom(getAudio: () => Promise<AudioBuffer>) {
+  async function detectFrom(getAudio: () => Promise<AudioBuffer>, mode: DetectMode = 'hum') {
     engine.stop();
     rec = { kind: 'detecting', pct: 0 };
     renderToolbar();
@@ -241,10 +353,16 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       const audio = await getAudio();
       // Loaded on demand: the note-finding code is large.
       const { detectNotes } = await import('../../detection/basicPitch');
-      const result = await detectNotes(audio, store.project.tempo, (pct) => {
-        rec = { kind: 'detecting', pct };
-        renderStatus();
-      });
+      if (mode !== 'hum' && audio.duration > MAX_SONG_SECONDS) toast(t('detect.tooLong', { s: MAX_SONG_SECONDS }));
+      const result = await detectNotes(
+        audio,
+        store.project.tempo,
+        (pct) => {
+          rec = { kind: 'detecting', pct };
+          renderStatus();
+        },
+        mode,
+      );
       if (!result.notes.length) toast(t('toast.noNotesFound'), 'error');
       else {
         fitIntoRange(result.notes);
@@ -256,7 +374,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         editor().scrollToNotes();
         toast(t('toast.notesFound', { n: result.notes.length }));
         // The hum itself becomes a sound too ("My voice").
-        if (result.raw) {
+        if (result.raw && mode === 'hum') {
           const { makeVoiceSound } = await import('../../audio/voice');
           makeVoiceSound(audio, result.raw)
             .then((ok) => {
@@ -277,14 +395,24 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     }
   }
 
-  /** Moves a melody by whole octaves so every note is visible on the grid. */
+  /**
+   * Moves the notes by whole octaves so as many as possible are visible on the grid,
+   * then folds any note still outside it by octaves (a song can be wider than the grid).
+   */
   function fitIntoRange(notes: Note[]) {
-    const lo = Math.min(...notes.map((n) => n.pitch));
-    const hi = Math.max(...notes.map((n) => n.pitch));
-    let shift = 0;
-    while (lo + shift < ROLL_LOW) shift += 12;
-    while (hi + shift > ROLL_HIGH && lo + shift - 12 >= ROLL_LOW) shift -= 12;
-    notes.forEach((n) => (n.pitch = Math.max(ROLL_LOW, Math.min(ROLL_HIGH, n.pitch + shift))));
+    const inRange = (p: number) => p >= ROLL_LOW && p <= ROLL_HIGH;
+    let best = 0;
+    let bestCount = -1;
+    for (const shift of [0, 12, -12, 24, -24, 36, -36]) {
+      const count = notes.filter((n) => inRange(n.pitch + shift)).length;
+      if (count > bestCount) [best, bestCount] = [shift, count];
+    }
+    for (const n of notes) {
+      let p = n.pitch + best;
+      while (p < ROLL_LOW) p += 12;
+      while (p > ROLL_HIGH) p -= 12;
+      n.pitch = p;
+    }
   }
 
   function meterLoop() {
@@ -313,6 +441,10 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   function setBars(bars: number) {
     const b = Math.max(1, Math.min(MAX_BARS, bars));
     cursor = Math.min(cursor, b * BEATS_PER_BAR);
+    if (loopRange && loopRange.end > b * BEATS_PER_BAR) {
+      loopRange = null;
+      if (listenSource === 'marked') listenSource = 'whole';
+    }
     commit(() => {
       const d = draft();
       d.bars = b;
@@ -320,6 +452,21 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       d.notes = d.notes.filter((n) => n.start < limit);
       d.notes.forEach((n) => (n.duration = Math.min(n.duration, limit - n.start)));
     });
+  }
+
+  /** A number box for the clip length, so long clips (16, 20... bars) need no clicking. */
+  function barsInput(bars: number): HTMLElement {
+    const input = h('input', { type: 'number', min: '1', max: String(MAX_BARS), step: '1', value: String(bars), 'aria-label': t('studio.barsLabel') }) as HTMLInputElement;
+    const apply = () => {
+      const n = Math.round(Number(input.value));
+      if (!Number.isFinite(n) || n === draft().bars) return void (input.value = String(draft().bars));
+      setBars(n);
+    };
+    input.addEventListener('change', apply);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') input.blur();
+    });
+    return h('label', { class: 'tb-bars', title: t('studio.barsLabel') }, input, h('span', {}, t('studio.barsLabel')));
   }
 
   function clearNotes() {
@@ -341,7 +488,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     store.update((p) => {
       const copy = structuredClone(d);
       if (existing) {
-        Object.assign(existing, { notes: copy.notes, bars: copy.bars, presetId: copy.presetId, soundParams: copy.soundParams, effects: copy.effects });
+        Object.assign(existing, { notes: copy.notes, bars: copy.bars, presetId: copy.presetId, soundParams: copy.soundParams, effects: copy.effects, plugins: copy.plugins });
         // Clips share these notes, so their length follows the clip.
         p.clips.filter((c) => c.patternId === existing.id).forEach((c) => (c.length = copy.bars));
       } else {
@@ -374,10 +521,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     if (!track) return;
     const start = Math.max(0, ...p.clips.filter((c) => c.trackId === track.id).map((c) => c.start + c.length));
     const clip: Clip = { id: uid('c'), trackId: track.id, patternId: pattern.id, start, length: pattern.bars, transpose: 0, slide: { mode: 'off', length: 0.3 } };
-    store.update((proj) => {
-      if (!proj.clips.some((c) => c.trackId === track.id)) track.effects = { ...pattern.effects };
-      proj.clips.push(clip);
-    });
+    store.update((proj) => placeWithStudioEffects(proj, clip, pattern));
     toast(t('toast.addedToSong', { row: trackName(track, index), bar: start + 1 }));
   }
 
@@ -432,7 +576,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
           { id: 'longer', icon: 'plus', label: t('studio.longer'), onClick: () => setBars(d.bars + 1), disabled: d.bars >= MAX_BARS },
           { id: 'clear', icon: 'trash', label: t('studio.clear'), onClick: clearNotes, disabled: !d.notes.length },
         ],
-        content: [h('span', { class: 'tb-value tb-value--wide' }, t('studio.bars', { n: d.bars }))],
+        content: [barsInput(d.bars)],
       },
       {
         id: 'more',
@@ -490,28 +634,18 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     if (!beat) return;
     commit(() => {
       const d = draft();
-      const stepsPerBar = BEATS_PER_BAR / GRID;
       const firstBar = beat.lastBar ? d.bars - 1 : 0;
       d.notes = d.notes.filter((n) => n.start < firstBar * BEATS_PER_BAR);
-      for (let bar = firstBar; bar < d.bars; bar++) {
-        for (const lane of DRUM_LANES) {
-          const steps = beat.lanes[lane.id];
-          if (!steps) continue;
-          [...steps].forEach((c, i) => {
-            if (c === '.' || i >= stepsPerBar) return;
-            d.notes.push({ id: uid('n'), pitch: lane.pitch, start: (bar * stepsPerBar + i) * GRID, duration: GRID, velocity: c === 'o' ? 0.45 : 0.9 });
-          });
-        }
-      }
+      for (let bar = firstBar; bar < d.bars; bar++) d.notes.push(...beatNotes(beat, bar));
     });
     if (!engine.isPlaying) void engine.play('pattern');
   }
 
   /** The note panel: piano roll for melodies, beat grid (+ ready-made beats) for drums. */
   let editorMode: 'melody' | 'drums' | null = null;
-  function renderEditorPanel() {
+  function renderEditorPanel(force = false) {
     const mode = drums() ? 'drums' : 'melody';
-    if (mode === editorMode) return;
+    if (mode === editorMode && !force) return;
     editorMode = mode;
     const children: HTMLElement[] = [hintHost];
     if (mode === 'drums') {
@@ -529,7 +663,25 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       );
     }
     children.push(editor().el);
-    editorHost.replaceChildren(Panel(mode === 'drums' ? t('studio.beat') : t('studio.melody'), children, { class: 'panel--melody' }));
+    const zoomGroup = (axis: string, minus: IconButtonDef, plus: IconButtonDef) =>
+      h('div', { class: 'zoom__group' }, h('span', { class: 'zoom__axis', 'aria-hidden': 'true' }, axis), IconButton(minus), IconButton(plus));
+    const zoomBar = h(
+      'div',
+      { class: 'zoom', dir: 'ltr' },
+      zoomGroup(
+        '↔',
+        { icon: 'minus', label: t('studio.zoomOut'), disabled: zoom.x === 0, onClick: () => setZoom({ ...zoom, x: zoom.x - 1 }) },
+        { icon: 'plus', label: t('studio.zoomIn'), disabled: zoom.x === ZOOM_X.length - 1, onClick: () => setZoom({ ...zoom, x: zoom.x + 1 }) },
+      ),
+      mode === 'melody'
+        ? zoomGroup(
+            '↕',
+            { icon: 'minus', label: t('studio.zoomShorter'), disabled: zoom.y === 0, onClick: () => setZoom({ ...zoom, y: zoom.y - 1 }) },
+            { icon: 'plus', label: t('studio.zoomTaller'), disabled: zoom.y === ZOOM_Y.length - 1, onClick: () => setZoom({ ...zoom, y: zoom.y + 1 }) },
+          )
+        : null,
+    );
+    editorHost.replaceChildren(Panel(mode === 'drums' ? t('studio.beat') : t('studio.melody'), children, { class: 'panel--melody', actions: [zoomBar] }));
     editor().render();
     requestAnimationFrame(() => editor().scrollToNotes());
   }
@@ -644,23 +796,99 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     );
   }
 
+  // ---- listening in a loop: the Studio sound on a chosen part or a test phrase ----
+  const listenSources = () => (drums() ? DRUM_SOURCES : MELODY_SOURCES);
+
+  /** The notes to loop for the chosen source, or null when there is nothing to play. */
+  function audition(): Audition | null {
+    const d = draft();
+    if (!listenSources().includes(listenSource)) listenSource = 'whole';
+    switch (listenSource) {
+      case 'whole':
+        return d.notes.length ? { notes: d.notes, lengthBeats: totalBeats() } : null;
+      case 'marked': {
+        if (!loopRange) return null;
+        const { start, end } = loopRange;
+        const notes = d.notes
+          .filter((n) => n.start < end && n.start + n.duration > start)
+          .map((n) => {
+            const from = Math.max(n.start, start);
+            return { pitch: n.pitch, velocity: n.velocity, start: from - start, duration: Math.min(n.start + n.duration, end) - from };
+          });
+        return { notes, lengthBeats: end - start }; // an empty part plays silence, which is still a loop
+      }
+      case 'beat': {
+        const rock = BEATS.find((b) => b.id === 'rock') ?? BEATS[0];
+        return { notes: beatNotes(rock, 0), lengthBeats: BEATS_PER_BAR };
+      }
+      default: {
+        // Bass sounds play the phrase lower, where a bass lives.
+        const root = getSound(d.presetId).category === 'bass' ? 36 : 60;
+        return { notes: phrase(root, PHRASES[listenSource]), lengthBeats: BEATS_PER_BAR };
+      }
+    }
+  }
+
+  /** Where the looped notes sit on the grid (for the playhead); null for a test phrase. */
+  function listenOffset(): number | null {
+    if (listenSource === 'whole') return 0;
+    if (listenSource === 'marked') return loopRange?.start ?? 0;
+    return null;
+  }
+
+  function startListening() {
+    const a = audition();
+    if (!a) {
+      if (listenSource === 'marked') toast(t('listen.markedEmpty'));
+      else toast(t('toast.noNotes'), 'error');
+      return;
+    }
+    void engine.listen(a);
+  }
+
+  /** While listening, changes (notes, marked part, chosen source) are heard at once. */
+  function relisten() {
+    if (!engine.isListening) return;
+    const a = audition();
+    if (a) void engine.listen(a);
+    else engine.pause();
+  }
+
   function renderPalette() {
-    const listening = engine.isPlaying && engine.playMode === 'pattern';
+    const listening = engine.isListening;
+    const chip = (src: ListenSource) => {
+      const active = listenSource === src;
+      return h(
+        'button',
+        {
+          type: 'button',
+          class: `chip${active ? ' is-active' : ''}`,
+          'aria-pressed': String(active),
+          title: src === 'marked' && !loopRange ? t('listen.markedEmpty') : undefined,
+          onClick: () => {
+            listenSource = src;
+            renderPalette();
+            if (src === 'marked' && !loopRange) toast(t('listen.markedEmpty'));
+            relisten();
+          },
+        },
+        t(`listen.${src}` as TextKey),
+      );
+    };
     paletteHost.replaceChildren(
       h('p', { class: 'hint' }, t('palette.hint')),
+      h(
+        'div',
+        { class: 'listen' },
+        h('span', { class: 'sound__label' }, t('listen.title')),
+        h('div', { class: 'chips', role: 'group', 'aria-label': t('listen.title') }, listenSources().map(chip)),
+      ),
       PaletteControls(draft().effects, () => store.update(() => undefined, 'sound'), [
         Button({
           label: listening ? t('palette.stopLoop') : t('palette.loop'),
           icon: listening ? 'pause' : 'loop',
           variant: 'primary',
-          disabled: !draft().notes.length,
-          onClick: () => {
-            if (engine.isPlaying && engine.playMode === 'pattern') engine.pause();
-            else {
-              if (!store.project.loop) store.update((p) => (p.loop = true));
-              void engine.play('pattern');
-            }
-          },
+          onClick: () => (engine.isListening ? engine.pause() : startListening()),
         }),
       ]),
     );
@@ -670,6 +898,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     const d = draft();
     d.plugins ??= [];
     effectsHost.replaceChildren(
+      h('p', { class: 'hint' }, t('effects.hint', { add: t('plugins.add') })),
       ...effectSliders(d.effects, () => store.update(() => undefined, 'sound')),
       PluginSlots(d.plugins, (structural) => store.update(() => undefined, structural ? 'project' : 'sound')),
     );
@@ -691,6 +920,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     if (kind === 'project') {
       renderEffects();
       renderPalette();
+      relisten();
     }
   });
 
@@ -699,7 +929,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   let wasListening = false;
   const unsubPos = engine.onPosition((beat, playing) => {
     renderCursor();
-    const listening = playing && engine.playMode === 'pattern';
+    const listening = engine.isListening;
     if (listening !== wasListening) {
       wasListening = listening;
       renderPalette(); // the loop button shows Listen / Stop
@@ -710,8 +940,16 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       editor().setActive(active);
       return;
     }
-    editor().setPlayhead(beat);
-    for (const n of draft().notes) if (beat >= n.start && beat < n.start + n.duration) active.add(n.pitch);
+    // While listening to a marked part the loop starts at 0, so move the playhead to that part.
+    const offset = engine.isListening ? listenOffset() : 0;
+    if (offset === null) {
+      editor().setPlayhead(null);
+      editor().setActive(active);
+      return;
+    }
+    const at = beat + offset;
+    editor().setPlayhead(at);
+    for (const n of draft().notes) if (at >= n.start && at < n.start + n.duration) active.add(n.pitch);
     editor().setActive(active);
   });
 

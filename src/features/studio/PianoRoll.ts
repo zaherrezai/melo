@@ -2,6 +2,7 @@ import { h, svg, token } from '../../components/dom';
 import type { Note, Pattern } from '../../models';
 import { BEATS_PER_BAR, uid } from '../../models';
 import { isBlack, PianoKeyboard } from './PianoKeyboard';
+import { t } from '../../i18n';
 
 const GRID = 0.25; // beats (sixteenth)
 const EDGE_PX = 6; // grab zone for resizing a note
@@ -15,6 +16,14 @@ export interface PianoRollProps {
   onCommit: () => void; // notes changed (save + notify)
   onKeyDown: (midi: number) => void; // a piano key on the left was pressed
   onKeyUp: (midi: number) => void;
+  /** A short part to loop while listening (whole beats), or null for the whole clip. */
+  getLoop?: () => LoopRange | null;
+  onLoopChange?: (range: LoopRange | null) => void;
+}
+
+export interface LoopRange {
+  start: number; // beats
+  end: number;
 }
 
 export interface PianoRollHandle {
@@ -48,7 +57,17 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
   const cursor = svg('line', { class: 'roll__cursor', y1: 0, y2: height, x1: 0, x2: 0, visibility: 'hidden' });
   grid.append(bgLayer, noteLayer, cursor, playhead);
 
-  const scroller = h('div', { class: 'roll__scroll', dir: 'ltr' }, h('div', { class: 'roll__gutter-wrap' }, keyboard.el), h('div', { class: 'roll__grid-wrap' }, grid));
+  // Ruler with bar numbers above the notes: drag on it to loop only a part.
+  const rulerH = token('--roll-ruler-height');
+  const ruler = svg('svg', { class: 'roll__ruler', height: rulerH });
+  const loopBand = svg('rect', { class: 'roll__loop', y: 0, height, visibility: 'hidden' });
+  grid.insertBefore(loopBand, noteLayer);
+  const scroller = h(
+    'div',
+    { class: 'roll__scroll', dir: 'ltr' },
+    h('div', { class: 'roll__gutter-wrap' }, h('div', { class: 'roll__corner', title: t('studio.loopHint') }), keyboard.el),
+    h('div', { class: 'roll__grid-wrap' }, ruler, grid),
+  );
   const el = h('div', { class: 'roll' }, scroller);
 
   const yOf = (pitch: number) => (p.high - pitch) * rowH;
@@ -84,14 +103,62 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
     }
   }
 
+  function drawRuler(width: number, totalBeats: number) {
+    ruler.setAttribute('width', String(width));
+    ruler.replaceChildren(svg('rect', { x: 0, y: 0, width, height: rulerH, class: 'roll__ruler-bg' }));
+    const loop = p.getLoop?.() ?? null;
+    if (loop) {
+      ruler.append(svg('rect', { x: loop.start * beatW, y: 0, width: (loop.end - loop.start) * beatW, height: rulerH, rx: 3, class: 'roll__ruler-loop' }));
+      loopBand.setAttribute('x', String(loop.start * beatW));
+      loopBand.setAttribute('width', String((loop.end - loop.start) * beatW));
+      loopBand.setAttribute('visibility', 'visible');
+    } else loopBand.setAttribute('visibility', 'hidden');
+    for (let b = 0; b < totalBeats; b++) {
+      const isBar = b % BEATS_PER_BAR === 0;
+      ruler.append(svg('line', { x1: b * beatW, x2: b * beatW, y1: isBar ? 0 : rulerH * 0.6, y2: rulerH, class: 'roll__ruler-tick' }));
+      if (isBar) {
+        const label = svg('text', { x: b * beatW + 4, y: rulerH - 6, class: 'roll__ruler-label' });
+        label.textContent = String(b / BEATS_PER_BAR + 1);
+        ruler.append(label);
+      }
+    }
+  }
+
   function render() {
     const pat = p.getPattern();
     const totalBeats = pat.bars * BEATS_PER_BAR;
     const width = totalBeats * beatW;
     grid.setAttribute('width', String(width));
     drawBackground(width, totalBeats);
+    drawRuler(width, totalBeats);
     drawNotes();
   }
+
+  // ---- loop range on the ruler ----
+  let loopDrag: { from: number; moved: boolean } | null = null;
+  const beatOnRuler = (e: PointerEvent) => Math.max(0, Math.min(p.getPattern().bars * BEATS_PER_BAR - 1, Math.floor((e.clientX - ruler.getBoundingClientRect().left) / beatW)));
+  ruler.addEventListener('pointerdown', (e) => {
+    if (!p.onLoopChange) return;
+    ruler.setPointerCapture(e.pointerId);
+    loopDrag = { from: beatOnRuler(e), moved: false };
+  });
+  ruler.addEventListener('pointermove', (e) => {
+    if (!loopDrag || !p.onLoopChange) return;
+    const at = beatOnRuler(e);
+    if (at === loopDrag.from && !loopDrag.moved) return;
+    loopDrag.moved = true;
+    p.onLoopChange({ start: Math.min(loopDrag.from, at), end: Math.max(loopDrag.from, at) + 1 });
+    render();
+  });
+  const endLoopDrag = () => {
+    if (!loopDrag || !p.onLoopChange) return;
+    // A click without dragging: loop that one beat, or clear the loop if one is set.
+    if (!loopDrag.moved) p.onLoopChange(p.getLoop?.() ? null : { start: loopDrag.from, end: loopDrag.from + 1 });
+    loopDrag = null;
+    render();
+  };
+  ruler.addEventListener('pointerup', endLoopDrag);
+  ruler.addEventListener('pointercancel', endLoopDrag);
 
   // ---- editing ----
   let drag: Drag | null = null;

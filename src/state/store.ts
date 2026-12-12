@@ -1,4 +1,4 @@
-import type { Pattern, Project, Track, TrackKind } from '../models';
+import type { Clip, Pattern, Project, Track, TrackKind } from '../models';
 import { PROJECT_VERSION, defaultEffects, uid } from '../models';
 
 /** App state: the saved project plus UI-only state. Components subscribe and re-render. */
@@ -133,3 +133,17 @@ class Store {
 }
 
 export const store = new Store();
+
+/**
+ * Gives a clip that is being placed the sound it was made with in Studio.
+ * The first clip on an empty row sets the row's effects; on a row that already
+ * sounds different, the clip keeps its own copy of the Studio effects.
+ */
+export function placeWithStudioEffects(project: Project, clip: Clip, pattern: Pattern): void {
+  const track = project.tracks.find((tr) => tr.id === clip.trackId);
+  if (!track) return;
+  const empty = !project.clips.some((c) => c.trackId === track.id);
+  if (empty) track.effects = structuredClone(pattern.effects);
+  else if (JSON.stringify(track.effects) !== JSON.stringify(pattern.effects)) clip.effects = structuredClone(pattern.effects);
+  project.clips.push(clip);
+}

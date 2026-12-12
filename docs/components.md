@@ -197,3 +197,14 @@ into a `PluginInstance`, read its parameter list into `params`, and `registerPlu
 Not implemented yet (steps are in the file's TODO). WAMs cannot load inside the Claude artifact
 viewer (it blocks code from other sites); they need the self-hosted app.
 VST/AU plugins cannot run in a browser at all.
+
+## Round 6: listening, zoom, long clips, clip effects
+
+- **Turning a file into notes** (`detection/basicPitch.ts`): an uploaded file asks what it is. `hum` = one voice (old path, also makes "My voice"); `songMelody` = Basic Pitch polyphonic, then only the top line; `song` = all notes. Song modes use the first `MAX_SONG_SECONDS` (detection/limits.ts, kept out of the big lazy chunk). Overtones (+19/+24/+28 semitones, top note, no louder) are dropped. `fitIntoRange` picks the octave shift that shows most notes, then folds the rest by octaves.
+- **Clip length**: `MAX_BARS = 64` (models). Toolbar has a number box (`.tb-bars`).
+- **Ruler / marked part** (`PianoRoll` `getLoop` / `onLoopChange`): drag on the bar numbers to mark whole beats; a click clears it. Marking switches "Listen to" to the marked part.
+- **Listen to** (Studio palette): whole clip, marked part, one note, chord, broken chord, bass line (one octave lower root for bass sounds); drums: whole clip or the rock beat. Plays through `engine.listen(audition)` (always loops, project loop untouched). `engine.play()` clears the audition. Edits while listening are heard at once.
+- **Zoom**: `ZOOM_X/ZOOM_Y/BEAT_STEP` steps set `--roll-beat-width`, `--roll-row-height`, `--beat-step-size` on `<html>`; saved in localStorage `melo.zoom`. The piano roll is rebuilt because it reads sizes when made. The roll can also be made taller by dragging its corner.
+- **Clip effects**: Studio effects (`pattern.effects`) and extra effects (`pattern.plugins`) are saved with the clip. Placing a clip (`placeWithStudioEffects`): an empty row takes the clip's effects; on a row that sounds different the clip gets its own copy. `pattern.plugins` play in their own chain `"<trackId>><patternId>"` in front of the row chain (live and in WAV export).
+- **Crunch** (`melo.crunch`): strong overdrive slot effect; Grit stays the gentle one in the fixed chain.
+- Studio layout: Sound full width, then Palette and Effects side by side (≥1024px).
