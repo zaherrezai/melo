@@ -341,7 +341,6 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     onAddDrum: () => {
       pickerOpen = !pickerOpen;
       renderDrumMix();
-      if (pickerOpen) requestAnimationFrame(() => drumMixHost.querySelector('.drum-picker')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
     },
     onRemoveLane: (id) => {
       const lane = DRUM_LANES.find((l) => l.id === id);
@@ -386,7 +385,9 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       onInput: (v) => (draft().swing = v || undefined),
       onChange: () => store.update(() => undefined),
     });
-    const picker = pickerOpen ? drumPicker(kit) : null;
+    // The "Add drum" list floats over the page (it never pushes the panels below it around).
+    showPicker(pickerOpen ? drumPicker(kit) : null);
+    const picker = null;
     const lane = DRUM_LANES.find((l) => l.id === drumLaneId);
     if (!lane) {
       drumMixHost.replaceChildren(h('div', { class: 'drum-mix__head' }, h('span', { class: 'hint' }, t('drums.pickHint')), h('span', { class: 'library__spacer' }), more), h('div', { class: 'drum-mix__sliders' }, swing), picker ?? '');
@@ -428,8 +429,8 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         'div',
         { class: 'drum-mix__sliders' },
         MacroSlider({ label: t('drums.volume'), low: t('volume.quiet'), high: t('volume.loud'), value: userVal('vol', 0), min: -24, max: 6, step: 1, showValue: true, onInput: (v) => set('vol', v), onChange: play }),
-        MacroSlider({ label: t('drums.pitch'), low: t('pitch.lower'), high: t('pitch.higher'), value: userVal('tune', 0), min: -12, max: 12, step: 1, showValue: true, onInput: (v) => set('tune', v), onChange: play }),
-        MacroSlider({ label: t('drums.length'), low: t('drums.short'), high: t('drums.long'), value: userVal('decay', 1), min: 0.3, max: 3, step: 0.05, onInput: (v) => set('decay', v), onChange: play }),
+        MacroSlider({ label: t('drums.pitch'), low: t('pitch.lower'), high: t('pitch.higher'), value: userVal('tune', 0), min: -24, max: 24, step: 1, showValue: true, onInput: (v) => set('tune', v), onChange: play }),
+        MacroSlider({ label: t('drums.length'), low: t('drums.short'), high: t('drums.long'), value: userVal('decay', 1), min: 0.15, max: 4, step: 0.05, onInput: (v) => set('decay', v), onChange: play }),
         swing,
       ),
       picker ?? '',
@@ -483,6 +484,40 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     });
     return h('div', { class: 'drum-picker' }, h('p', { class: 'hint' }, t('drums.pickerHint')), groups);
   }
+  let pickerLayer: HTMLElement | null = null;
+  /** Escape closes the floating "Add drum" list. */
+  function pickerKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !pickerLayer) return;
+    e.stopPropagation();
+    pickerOpen = false;
+    renderDrumMix();
+  }
+
+  function showPicker(content: HTMLElement | null) {
+    if (!content) {
+      pickerLayer?.remove();
+      pickerLayer = null;
+      document.removeEventListener('keydown', pickerKey, true);
+      return;
+    }
+    document.addEventListener('keydown', pickerKey, true);
+    const scroll = pickerLayer?.querySelector('.drum-picker')?.scrollTop ?? 0;
+    pickerLayer?.remove();
+    const close = () => {
+      pickerOpen = false;
+      renderDrumMix();
+    };
+    const box = h(
+      'div',
+      { class: 'drum-picker-pop', role: 'dialog', 'aria-label': t('drums.add') },
+      h('div', { class: 'drum-picker-pop__head' }, h('strong', {}, t('drums.add')), IconButton({ icon: 'close', label: t('mic.close'), onClick: close })),
+      content,
+    );
+    pickerLayer = h('div', { class: 'drum-picker-layer', onClick: (e: MouseEvent) => e.target === pickerLayer && close() }, box);
+    document.body.append(pickerLayer);
+    content.scrollTop = scroll;
+  }
+
   /** The note editor in use: the beat grid for drum kits, the piano roll for everything else. */
   const editor = () => (drums() ? beatGrid : roll);
 
@@ -1309,6 +1344,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       unsub();
       unsubPos();
       unsubPacks();
+      showPicker(null);
       window.removeEventListener('keydown', onKeyboard);
       window.removeEventListener('keyup', onKeyboard);
       window.removeEventListener('keydown', onUndoKey);

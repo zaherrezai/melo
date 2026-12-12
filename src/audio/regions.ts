@@ -1,6 +1,6 @@
 import * as Tone from 'tone';
 import type { EffectRegion, RegionType } from '../models';
-import { crushCurve } from './plugins/builtin';
+import { crushCurve, DriveStage } from './plugins/builtin';
 import { PluginChain } from './plugins/chain';
 
 /**
@@ -39,6 +39,7 @@ export class RegionFx {
   private send?: Tone.Gain;
   private echo?: Tone.FeedbackDelay;
   private nodes: Tone.ToneAudioNode[] = [];
+  private extra: { dispose(): unknown }[] = [];
 
   constructor(readonly type: RegionType) {
     const keep = <T extends Tone.ToneAudioNode>(n: T): T => (this.nodes.push(n), n);
@@ -58,7 +59,12 @@ export class RegionFx {
       this.dry!.connect(mix);
       if (ty === 'distort') {
         this.distOut = keep(new Tone.Gain(0));
-        from.chain(keep(new Tone.Distortion({ distortion: 0.9, wet: 1, oversample: '2x' })), this.distOut!, mix);
+        const drive = new DriveStage();
+        drive.setDrive(0.75);
+        drive.setTone(5000);
+        this.extra.push(drive);
+        from.connect(drive.input);
+        drive.output.chain(this.distOut!, mix);
       } else {
         this.crushOut = keep(new Tone.Gain(0));
         from.chain(keep(new Tone.WaveShaper(crushCurve(3), 4096)), this.crushOut!, mix);
@@ -145,7 +151,7 @@ export class RegionFx {
       case 'distort':
       case 'crush': {
         const out = r.type === 'distort' ? this.distOut!.gain : this.crushOut!.gain;
-        const level = r.type === 'distort' ? 0.35 * a : 0.9 * a; // distortion is much louder: matched by ear-level numbers
+        const level = (r.type === 'distort' ? 0.45 : 0.9) * a; // the drive stage is much louder than the dry sound
         this.ramp(out, 0, level, t, t + 0.01, 'lin', 0, end);
         this.ramp(this.dry!.gain, 1, 1 - 0.9 * a, t, t + 0.01, 'lin', 1, end);
         return;
@@ -209,6 +215,7 @@ export class RegionFx {
 
   dispose(): void {
     this.nodes.forEach((n) => n.dispose());
+    this.extra.forEach((n) => n.dispose());
     this.input.dispose();
     this.output.dispose();
   }

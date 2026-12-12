@@ -3,6 +3,7 @@ import presets from './presets.json';
 import type { PluginParam } from './plugins/types';
 import { createDrumKit, drumSamplesReady, loadDrumSamples, type DrumKitOptions, type DrumFx } from './drums';
 import { createFx, type FxType } from './fx';
+import { DriveStage } from './plugins/builtin';
 import { isCentered, paletteChain, paletteParams, type SoundPalette } from './palette';
 
 /**
@@ -189,7 +190,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
   // all the time, and with several instruments they made playback too heavy.
   const volume = new Tone.Volume(sound.volume).connect(destination);
   const tone = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0.5 }).connect(volume);
-  let pc: { vibrato: Tone.Vibrato; shelf: Tone.Filter; buzz: Tone.Chebyshev; smooth: Tone.Filter } | null = null;
+  let pc: { vibrato: Tone.Vibrato; shelf: Tone.Filter; buzz: DriveStage; smooth: Tone.Filter } | null = null;
   const ctx = Tone.getContext();
   const makePaletteChain = () => {
     const prev = Tone.getContext();
@@ -197,8 +198,9 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     try {
       const vibrato = new Tone.Vibrato({ frequency: 5, depth: 0, wet: 0 }).connect(volume);
       const shelf = new Tone.Filter({ type: 'highshelf', frequency: 2500, gain: 0 }).connect(vibrato);
-      const buzz = new Tone.Chebyshev({ order: 3, wet: 0 }).connect(shelf);
-      const smooth = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0, rolloff: -12 }).connect(buzz);
+      const buzz = new DriveStage();
+      buzz.output.connect(shelf);
+      const smooth = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0, rolloff: -12 }).connect(buzz.input);
       tone.disconnect();
       tone.connect(smooth);
       pc = { vibrato, shelf, buzz, smooth };
@@ -216,7 +218,10 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
       const c = paletteChain(pal);
       pc.shelf.gain.rampTo(c.shelfDb, 0.05);
       pc.smooth.frequency.rampTo(c.smoothHz, 0.05);
-      pc.buzz.wet.rampTo(c.buzz * 0.5, 0.05);
+      // Buzzy: a real drive, from warm to hard and electric
+      pc.buzz.setMix(Math.min(1, c.buzz * 1.5));
+      pc.buzz.setDrive(0.15 + 0.85 * c.buzz);
+      pc.buzz.setTone(5000 + 9000 * (1 - c.buzz));
       pc.vibrato.frequency.rampTo(c.vibratoHz, 0.05);
       pc.vibrato.depth.rampTo(c.vibratoDepth, 0.05);
       pc.vibrato.wet.value = c.vibratoDepth > 0 ? 1 : 0;

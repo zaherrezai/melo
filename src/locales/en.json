@@ -663,5 +663,13 @@
   "box.title": "Effect box",
   "box.about": "This effect is on only inside the box: drag it to move, drag its ends to make it longer or shorter. Overlapping boxes and time effects all play together.",
   "box.settings": "The effect",
-  "arrange.brushPicked": "{fx}: now draw on the thin strip under a row, or drag the chip there."
+  "arrange.brushPicked": "{fx}: now draw on the thin strip under a row, or drag the chip there.",
+  "arrange.pasteHere": "Paste here",
+  "plugin.layers": "Layers",
+  "param.layers.low": "How loud the copy one octave lower is.",
+  "param.layers.high": "How loud the copy one octave higher is.",
+  "param.layers.dirt": "How loud the rough, gritty copy is.",
+  "param.layers.spread": "How far the copies are moved in time from each other.",
+  "param.layers.detune": "How much the copies are out of tune, for a wider sound.",
+  "xy.layers": "→ copies more apart in time · ↑ more of the lower copy"
 }

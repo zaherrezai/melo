@@ -288,3 +288,11 @@ VST/AU plugins cannot run in a browser at all.
   drum mode edits only the picked drum row (hint when none). `LaneFx` in drums.ts is made only for a non-neutral drum.
 - Clips show their extra effects as tags; ⋯ is small and only visible on hover/selection (always faint on touch); a click on
   the already-picked clip opens its menu. Arrange clip previews are one SVG path per clip. pagehide stops playback.
+
+## Round 12 notes
+- Drive: `DriveStage` (builtin.ts) = highpass 40 Hz → tanh WaveShaper (4x oversample, asymmetric when fuzz) → lowpass tone → level, with dry/wet. Used by Grit, Crunch, Fuzz, the 'distort' time effect, drum LaneFx buzz and instrument palette buzz. Do not go back to Tone.Distortion (it sounded like radio crackle). Keep output levels matched to the dry sound (render test rms).
+- Layers (`melo.layers`): octave down, octave up and a detuned dirty copy, each slightly delayed. 3 PitchShifts: about +0.13× realtime per row in the offline test, so it is the heaviest effect.
+- Drum pitch -24..+24, length 0.15..4; tone macro cutoff from 150 Hz, resonance up to 2.5; grit macro reaches full drive.
+- "Add drum" list is a floating layer (`.drum-picker-layer` on body; backdrop, × or Esc closes) so the Studio panel order never changes: Beat → drum controls → How it sounds.
+- Compact SoundShaper: right column max 300px, 64px labels, small thumbs, hints as title tooltips.
+- Arrange paste: Ctrl+V pastes at the cell under the mouse (row + bar) when the mouse is over a lane, else at the playhead; a dashed `.arrange__paste-mark` shows where; right-click on empty lane space → "Paste here".

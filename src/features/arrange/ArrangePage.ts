@@ -185,13 +185,53 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   }
 
   /** Pastes at a bar (default: where the playhead is), on the same rows as the copies came from. */
-  function paste(atBar = playheadBar()) {
+  /**
+   * Where a paste lands: the cell under the mouse (row + bar), else the last cell clicked or pointed at,
+   * else the playhead on the copied rows.
+   */
+  let pointCell: { trackId: string; bar: number } | null = null;
+  const cellAt = (clientX: number, clientY: number) => {
+    const lane = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('.track__lane');
+    if (!lane?.dataset.track) return null;
+    const bar = Math.max(0, Math.floor((clientX - lane.getBoundingClientRect().left) / barW));
+    return { trackId: lane.dataset.track, bar };
+  };
+  let hoverMark: HTMLElement | null = null;
+  /** A faint outline of what Paste would put there, under the mouse. */
+  function showPasteMark(cell: { trackId: string; bar: number } | null) {
+    hoverMark?.remove();
+    hoverMark = null;
+    if (!cell || (!clipboard.clips.length && !clipboard.regions.length)) return;
+    const lane = canvasHost.querySelector<HTMLElement>(`.track__lane[data-track="${cell.trackId}"]`);
+    if (!lane) return;
+    const first = clipboard.clips.length ? Math.min(...clipboard.clips.map((c) => c.start)) : 0;
+    const end = clipboard.clips.length ? Math.max(...clipboard.clips.map((c) => c.start + c.length)) : cell.bar + Math.ceil(clipboard.regions[0].region.length / BEATS_PER_BAR);
+    const bars = clipboard.clips.length ? end - first : end - cell.bar;
+    hoverMark = h('div', { class: 'arrange__paste-mark', style: `left:${cell.bar * barW}px;width:${Math.max(1, bars) * barW}px` });
+    lane.append(hoverMark);
+  }
+
+  function paste(atBar?: number, atTrack?: string) {
+    const target = atBar === undefined ? pointCell : { trackId: atTrack ?? pointCell?.trackId ?? '', bar: atBar };
+    atBar = target?.bar ?? playheadBar();
     const tracks = project().tracks;
     const trackOf = (id: string) => tracks.find((tr) => tr.id === id) ?? tracks[0];
+    // Rows keep their distance from each other; the top copied row lands on the target row.
+    const rowShift = (() => {
+      if (!target?.trackId) return 0;
+      const ids = clipboard.clips.length ? clipboard.clips.map((c) => c.trackId) : clipboard.regions.map((r) => r.trackId);
+      const top = Math.min(...ids.map((id) => tracks.findIndex((tr) => tr.id === id)).filter((i) => i >= 0));
+      const at = tracks.findIndex((tr) => tr.id === target.trackId);
+      return at >= 0 && Number.isFinite(top) ? at - top : 0;
+    })();
+    const shifted = (id: string) => {
+      const i = tracks.findIndex((tr) => tr.id === id) + rowShift;
+      return tracks[Math.max(0, Math.min(tracks.length - 1, i))]?.id ?? id;
+    };
     if (clipboard.regions.length) {
       const { trackId, region } = clipboard.regions[0];
-      const copy: EffectRegion = { ...region, id: uid('r'), start: atBar * BEATS_PER_BAR };
-      const track = trackOf(trackId);
+      const copy: EffectRegion = { ...structuredClone(region), id: uid('r'), start: atBar * BEATS_PER_BAR };
+      const track = trackOf(shifted(trackId));
       store.update(() => (track.regions ??= []).push(copy));
       store.setUi({ selection: { type: 'region', id: copy.id } });
       return;
@@ -201,7 +241,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     const made: Clip[] = [];
     store.update((p) => {
       for (const c of clipboard.clips) {
-        const track = trackOf(c.trackId);
+        const track = trackOf(shifted(c.trackId));
         const start = freeStart(track.id, atBar + c.start - first, c.length);
         if (start === null) continue;
         const clip: Clip = { ...structuredClone(c), id: uid('c'), trackId: track.id, start };
@@ -1113,6 +1153,30 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   });
 
   // Keyboard: copy / cut / paste / duplicate / select all / delete / move, Home = back to the start.
+  // The cell under the mouse is where Paste goes (and a faint outline shows it).
+  canvasHost.addEventListener('pointermove', (e) => {
+    const cell = cellAt(e.clientX, e.clientY);
+    if (!cell) return showPasteMark(null);
+    if (cell.trackId !== pointCell?.trackId || cell.bar !== pointCell?.bar || !hoverMark?.isConnected) {
+      pointCell = cell;
+      showPasteMark(cell);
+    }
+  });
+  canvasHost.addEventListener('pointerleave', () => showPasteMark(null));
+  // Right-click on an empty part of a row: Paste here.
+  canvasHost.addEventListener('contextmenu', (e) => {
+    if ((e.target as HTMLElement).closest('.clip, .region')) return;
+    const cell = cellAt(e.clientX, e.clientY);
+    if (!cell) return;
+    e.preventDefault();
+    pointCell = cell;
+    const anchor = h('span', { class: 'menu-anchor', style: `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px` });
+    document.body.append(anchor);
+    const has = clipboard.clips.length > 0 || clipboard.regions.length > 0;
+    openMenu(anchor, [{ id: 'paste', icon: 'paste', label: t('arrange.pasteHere'), disabled: !has, onClick: () => paste(cell.bar, cell.trackId) }]);
+    setTimeout(() => anchor.remove(), 0);
+  });
+
   const onKey = (e: KeyboardEvent) => {
     if (store.ui.tab !== 'arrange' || (e.target as HTMLElement).closest('input, select, textarea, [contenteditable]')) return;
     const mod = e.ctrlKey || e.metaKey;

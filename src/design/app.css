@@ -2347,3 +2347,87 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
   max-width: 360px;
   align-self: center;
 }
+
+/* ---------- "How it sounds": compact (round 12) — squares first, a narrow column of small sliders beside them ---------- */
+@media (min-width: 900px) {
+  .shaper {
+    grid-template-columns: max-content minmax(200px, 300px);
+    justify-content: start;
+    column-gap: var(--space-5, 24px);
+  }
+}
+.shaper__fx > .hint {
+  display: none; /* long text: shown as a tooltip on the column instead */
+}
+.shaper__fx .macro {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+}
+.shaper__fx .macro__label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.shaper__fx .macro__row {
+  min-width: 0;
+}
+.shaper__fx .macro__word {
+  display: none;
+}
+.shaper__fx .macro__input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 60px;
+}
+.shaper__fx {
+  gap: 6px;
+  --slider-thumb: 11px;
+  --slider-track: 3px;
+}
+.shaper__fx .advanced summary {
+  font-size: 11px;
+}
+.drum-picker-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  background: rgba(0, 0, 0, 0.45);
+}
+.drum-picker-pop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(760px, 100%);
+  max-height: min(640px, 90vh);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-panel, 12px);
+  background: var(--color-surface);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.drum-picker-pop__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.drum-picker-pop .drum-picker {
+  max-height: none;
+  flex: 1;
+  min-height: 0;
+}
+.arrange__paste-mark {
+  position: absolute;
+  top: 2px;
+  bottom: calc(var(--fxlane-height) + 4px);
+  border: 1px dashed var(--color-accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}

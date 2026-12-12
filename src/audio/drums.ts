@@ -2,6 +2,7 @@ import * as Tone from 'tone';
 import type { Effects } from '../models';
 import { EffectChain } from './effects';
 import { factor, isCentered, paletteChain } from './palette';
+import { DriveStage } from './plugins/builtin';
 
 /**
  * Drum kits: real recordings (Virtuosity Drums, CC0, public/samples/drums, made by scripts/build-drums.py)
@@ -14,7 +15,7 @@ import { factor, isCentered, paletteChain } from './palette';
  * really sound different. The user can change each drum of a clip (Pattern.soundParams):
  *   drum.<lane>.sound  index into DRUM_VARIANTS[lane]
  *   drum.<lane>.vol    dB, -24..+6
- *   drum.<lane>.tune   semitones, -12..+12
+ *   drum.<lane>.tune   semitones, -24..+24
  *   drum.<lane>.decay  length factor, 0.3..3
  */
 
@@ -428,21 +429,26 @@ export const neutralDrumEffects = (): Effects => ({ space: 0, echo: 0, grit: 0, 
 class LaneFx {
   readonly input = new Tone.Gain(1);
   private smooth = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0, rolloff: -12 });
-  private buzz = new Tone.Chebyshev({ order: 3, wet: 0 });
+  private buzz = new DriveStage(true);
   private shelf = new Tone.Filter({ type: 'highshelf', frequency: 2500, gain: 0 });
   private vibrato = new Tone.Vibrato({ frequency: 5, depth: 0, wet: 0 });
   private chain: EffectChain;
 
   constructor(e: Effects, out: Tone.InputNode) {
     this.chain = new EffectChain(e, out);
-    this.input.chain(this.smooth, this.buzz, this.shelf, this.vibrato, this.chain.input);
+    this.input.connect(this.smooth);
+    this.smooth.connect(this.buzz.input);
+    this.buzz.output.chain(this.shelf, this.vibrato, this.chain.input);
     this.set(e);
   }
 
   set(e: Effects): void {
     const c = paletteChain(e.palette);
     this.smooth.frequency.rampTo(c.smoothHz, 0.05);
-    this.buzz.wet.rampTo(c.buzz * 0.5, 0.05);
+    // Buzzy: real drive (from a little grit to a hard, electric fuzz)
+    this.buzz.setMix(Math.min(1, c.buzz * 1.5));
+    this.buzz.setDrive(0.2 + 0.8 * c.buzz);
+    this.buzz.setTone(4000 + 8000 * (1 - c.buzz));
     this.shelf.gain.rampTo(c.shelfDb - (e.palette ? Math.max(0, (0.5 - e.palette.colour.y) * 2) * 18 : 0), 0.05); // dark = less top
     this.vibrato.frequency.rampTo(c.vibratoHz, 0.05);
     this.vibrato.depth.rampTo(c.vibratoDepth, 0.05);
@@ -555,7 +561,7 @@ export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.Inp
       if (lane.id === 'openHat') l.gain.gain.setValueAtTime(Tone.dbToGain(s.vol), time);
       // The palette's "short / long" stretches the drum's length.
       const pal = drumFx?.[lane.id]?.palette;
-      const decay = pal ? Math.min(8, Math.max(0.05, s.decay * factor(0.5 + (pal.shape.y - 0.5) * 0.5))) : s.decay;
+      const decay = pal ? Math.min(8, Math.max(0.03, s.decay * factor(0.5 + (pal.shape.y - 0.5) * 0.75))) : s.decay;
       safe(() => l.voice.hit(time, velocity, { tune: s.tune, decay }));
     },
     setMix: (u) => {

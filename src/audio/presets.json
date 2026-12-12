@@ -1293,24 +1293,24 @@
       {
         "param": "grit.wet",
         "from": 0,
-        "to": 0.9
+        "to": 1
       },
       {
         "param": "grit.drive",
         "from": 0,
-        "to": 0.85
+        "to": 1
       }
     ],
     "tone": [
       {
         "param": "tone.cutoff",
-        "from": 400,
+        "from": 150,
         "to": 18000,
         "curve": "exp"
       },
       {
         "param": "tone.resonance",
-        "from": 1.2,
+        "from": 2.5,
         "to": 0.5
       }
     ]

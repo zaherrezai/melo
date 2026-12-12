@@ -39,7 +39,7 @@ export function MacroSlider(p: MacroSliderProps): HTMLElement {
   input.addEventListener('change', () => p.onChange?.(Number(input.value)));
   return h(
     'div',
-    { class: `macro${p.disabled ? ' is-disabled' : ''}` },
+    { class: `macro${p.disabled ? ' is-disabled' : ''}`, title: p.low && p.high ? `${p.low} ↔ ${p.high}` : undefined },
     h('div', { class: 'macro__label' }, h('span', {}, p.label), valueEl),
     h('div', { class: 'macro__row' }, h('span', { class: 'macro__word' }, p.low), input, h('span', { class: 'macro__word' }, p.high)),
   );

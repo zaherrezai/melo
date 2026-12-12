@@ -31,7 +31,7 @@ export function SoundShaper(p: SoundShaperProps): HTMLElement {
     h('div', { class: 'shaper__palette' }, ...(p.top ?? []), PaletteControls(p.effects, changed, p.buttons ?? [])),
     h(
       'div',
-      { class: 'shaper__fx' },
+      { class: 'shaper__fx', title: p.hint ?? '' },
       p.hint ? h('p', { class: 'hint' }, p.hint) : null,
       ...effectSliders(p.effects, changed),
       p.plugins ? PluginSlots(p.plugins, (structural) => p.onChange(structural), p.pluginsTitle) : null,

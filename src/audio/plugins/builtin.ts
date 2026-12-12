@@ -19,6 +19,74 @@ function instance(input: Tone.ToneAudioNode, output: Tone.ToneAudioNode, setters
   };
 }
 
+
+/**
+ * A real drive stage (instead of Tone.Distortion's harsh curve, which sounded like radio crackle):
+ * low cut -> gain -> smooth tanh clipping (4x oversampled, so no fizz) -> tone low-pass -> level, with a dry/wet mix.
+ * `fuzz` clips harder and lopsided (more growl and more even harmonics).
+ */
+export function driveCurve(amount: number, fuzz = false): Float32Array {
+  const n = 2048;
+  const k = 1 + amount * (fuzz ? 60 : 24);
+  const curve = new Float32Array(n);
+  const norm = Math.tanh(k);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    if (!fuzz) curve[i] = Math.tanh(k * x) / norm;
+    else {
+      const y = x >= 0 ? Math.tanh(k * x) : Math.tanh(k * 0.55 * x) * 0.85;
+      curve[i] = Math.max(-0.9, Math.min(0.9, y)) / 0.9;
+    }
+  }
+  return curve;
+}
+
+export class DriveStage {
+  readonly input = new Tone.Gain(1);
+  readonly output = new Tone.Gain(1);
+  private lowCut = new Tone.Filter({ type: 'highpass', frequency: 40, Q: 0.5 });
+  private shaper = new Tone.WaveShaper(driveCurve(0.5));
+  private post = new Tone.Filter({ type: 'lowpass', frequency: 6000, rolloff: -24, Q: 0.6 });
+  private level = new Tone.Gain(1);
+  private dry = new Tone.Gain(0);
+  private wet = new Tone.Gain(1);
+
+  constructor(private fuzz = false) {
+    this.shaper.oversample = '4x';
+    this.input.connect(this.dry);
+    this.input.chain(this.lowCut, this.shaper, this.post, this.level, this.wet);
+    this.dry.connect(this.output);
+    this.wet.connect(this.output);
+  }
+
+  /** 0..1: how hard the sound is pushed. Louder drive is evened out so the volume stays about the same. */
+  setDrive(v: number): void {
+    this.shaper.curve = driveCurve(v, this.fuzz);
+    this.level.gain.rampTo(Tone.dbToGain(-(this.fuzz ? 6 : 3) - v * 6), 0.05);
+  }
+  setTone(hz: number): void {
+    this.post.frequency.rampTo(hz, 0.05);
+  }
+  setMix(v: number): void {
+    this.dry.gain.rampTo(1 - v, 0.05);
+    this.wet.gain.rampTo(v, 0.05);
+  }
+  setLevelDb(db: number): void {
+    this.output.gain.rampTo(Tone.dbToGain(db), 0.05);
+  }
+  dispose(): this {
+    [this.input, this.output, this.lowCut, this.shaper, this.post, this.level, this.dry, this.wet].forEach((n) => n.dispose());
+    return this;
+  }
+}
+
+const driveInstance = (stage: DriveStage, setters: Settable): PluginInstance => ({
+  input: stage.input,
+  output: stage.output,
+  setParam: (id, v) => setters[id]?.(v),
+  dispose: () => stage.dispose(),
+});
+
 const ramp = (sig: { rampTo: (v: number, t: number) => unknown }) => (v: number) => void sig.rampTo(v, 0.05);
 
 export const SPACE: MeloPlugin = {
@@ -88,10 +156,9 @@ export const GRIT: MeloPlugin = {
     { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 0, unit: '%' },
   ],
   create() {
-    const dist = new Tone.Distortion({ distortion: 0, wet: 0, oversample: '2x' });
-    const post = new Tone.Filter({ type: 'lowpass', frequency: 18000 });
-    dist.connect(post);
-    return instance(dist, post, { drive: (v) => (dist.distortion = v), tone: ramp(post.frequency), wet: ramp(dist.wet) }, [dist, post]);
+    const stage = new DriveStage();
+    stage.setMix(0);
+    return driveInstance(stage, { drive: (v) => stage.setDrive(v), tone: (v) => stage.setTone(v), wet: (v) => stage.setMix(v) });
   },
 };
 
@@ -196,17 +263,8 @@ export const CRUNCH: MeloPlugin = {
     { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 1, unit: '%' },
   ],
   create() {
-    const pre = new Tone.Gain(Tone.dbToGain(12)); // drives the shaper harder than Grit can
-    const dist = new Tone.Distortion({ distortion: 0.6, wet: 1, oversample: '4x' });
-    const post = new Tone.Filter({ type: 'lowpass', frequency: 4000, rolloff: -24 });
-    const out = new Tone.Gain(Tone.dbToGain(-8));
-    pre.chain(dist, post, out);
-    return instance(
-      pre,
-      out,
-      { drive: (v) => (dist.distortion = v), tone: ramp(post.frequency), level: (v) => void out.gain.rampTo(Tone.dbToGain(v), 0.05), wet: ramp(dist.wet) },
-      [pre, dist, post, out],
-    );
+    const stage = new DriveStage();
+    return driveInstance(stage, { drive: (v) => stage.setDrive(0.3 + v * 0.7), tone: (v) => stage.setTone(v), level: (v) => stage.setLevelDb(v - 4), wet: (v) => stage.setMix(v) });
   },
 };
 
@@ -226,17 +284,8 @@ export const FUZZ: MeloPlugin = {
     { id: 'wet', name: 'Mix (wet)', min: 0, max: 1, default: 1, unit: '%' },
   ],
   create() {
-    const pre = new Tone.Gain(Tone.dbToGain(24));
-    const dist = new Tone.Distortion({ distortion: 0.85, wet: 1, oversample: '4x' });
-    const post = new Tone.Filter({ type: 'lowpass', frequency: 2500, rolloff: -24 });
-    const out = new Tone.Gain(Tone.dbToGain(-14));
-    pre.chain(dist, post, out);
-    return instance(
-      pre,
-      out,
-      { drive: (v) => (dist.distortion = v), tone: ramp(post.frequency), level: (v) => void out.gain.rampTo(Tone.dbToGain(v), 0.05), wet: ramp(dist.wet) },
-      [pre, dist, post, out],
-    );
+    const stage = new DriveStage(true);
+    return driveInstance(stage, { drive: (v) => stage.setDrive(0.4 + v * 0.6), tone: (v) => stage.setTone(v), level: (v) => stage.setLevelDb(v + 5), wet: (v) => stage.setMix(v) });
   },
 };
 
@@ -487,8 +536,75 @@ export const EVEN: MeloPlugin = {
 export const CORE_CHAIN: MeloPlugin[] = [TONE, GRIT, ECHO, SPACE];
 
 let registered = false;
+/**
+ * Layers: the sound stacked with copies of itself, an octave lower, an octave higher and a dirty one,
+ * each a little late and a little out of tune, for a big, thick sound.
+ */
+export const LAYERS: MeloPlugin = {
+  id: 'melo.layers',
+  kind: 'effect',
+  source: 'builtin',
+  name: 'layers',
+  techName: 'Octave layers / unison (pitch-shifted, delayed copies)',
+  icon: 'layers',
+  xy: { x: 'spread', y: 'low' },
+  params: [
+    { id: 'low', name: 'Octave down level', min: 0, max: 1, default: 0.7, unit: '%' },
+    { id: 'high', name: 'Octave up level', min: 0, max: 1, default: 0.35, unit: '%' },
+    { id: 'dirt', name: 'Dirty layer level', min: 0, max: 1, default: 0.3, unit: '%' },
+    { id: 'spread', name: 'Time spread', min: 0, max: 0.08, default: 0.018, unit: 's' },
+    { id: 'detune', name: 'Detune', min: 0, max: 0.5, default: 0.12, unit: 'st' },
+  ],
+  create() {
+    const input = new Tone.Gain(1);
+    const output = new Tone.Gain(Tone.dbToGain(-3));
+    input.connect(output);
+    const low = new Tone.PitchShift({ pitch: -12, windowSize: 0.08 });
+    const high = new Tone.PitchShift({ pitch: 12.12, windowSize: 0.05 });
+    const dirtPitch = new Tone.PitchShift({ pitch: -0.12, windowSize: 0.05 });
+    const dirt = new DriveStage(true);
+    dirt.setDrive(0.8);
+    dirt.setTone(5000);
+    const dLow = new Tone.Delay(0.018, 0.2);
+    const dHigh = new Tone.Delay(0.036, 0.2);
+    const dDirt = new Tone.Delay(0.027, 0.2);
+    const gLow = new Tone.Gain(0.7);
+    const gHigh = new Tone.Gain(0.35);
+    const gDirt = new Tone.Gain(0.3);
+    input.chain(low, dLow, gLow, output);
+    input.chain(high, dHigh, gHigh, output);
+    input.connect(dirtPitch);
+    dirtPitch.connect(dirt.input);
+    dirt.output.chain(dDirt, gDirt, output);
+    let detune = 0.12;
+    return {
+      input,
+      output,
+      setParam: (id, v) => {
+        if (id === 'low') gLow.gain.rampTo(v, 0.05);
+        else if (id === 'high') gHigh.gain.rampTo(v, 0.05);
+        else if (id === 'dirt') gDirt.gain.rampTo(v, 0.05);
+        else if (id === 'spread') {
+          dLow.delayTime.rampTo(v, 0.05);
+          dHigh.delayTime.rampTo(v * 2, 0.05);
+          dDirt.delayTime.rampTo(v * 1.5, 0.05);
+        } else if (id === 'detune') {
+          detune = v;
+          low.pitch = -12 - detune * 0.5;
+          high.pitch = 12 + detune;
+          dirtPitch.pitch = -detune;
+        }
+      },
+      dispose: () => {
+        [input, output, low, high, dirtPitch, dLow, dHigh, dDirt, gLow, gHigh, gDirt].forEach((n) => n.dispose());
+        dirt.dispose();
+      },
+    };
+  },
+};
+
 export function registerBuiltinPlugins(): void {
   if (registered) return;
   registered = true;
-  [SPACE, ECHO, GRIT, TONE, ROOM, DELAY, FILTER, PITCH, CRUNCH, FUZZ, DRIVE, CRUSH, PHASER, WAH, SHIMMER, WOBBLE, SWEEP, EVEN].forEach(registerPlugin);
+  [SPACE, ECHO, GRIT, TONE, ROOM, DELAY, FILTER, PITCH, CRUNCH, FUZZ, DRIVE, CRUSH, LAYERS, PHASER, WAH, SHIMMER, WOBBLE, SWEEP, EVEN].forEach(registerPlugin);
 }
