@@ -2751,3 +2751,6 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 .shaper__fx .fxcol.is-expanded {
   width: auto;
 }
+.input--auto {
+  width: auto;
+}

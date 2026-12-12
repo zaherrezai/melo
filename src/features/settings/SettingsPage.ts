@@ -7,7 +7,7 @@ import { toast } from '../../components/Toast';
 import { changeTempo, MAX_TEMPO, MIN_TEMPO } from '../../components/TransportBar';
 import { LANGS, getLang, setLang, t, type Lang } from '../../i18n';
 import { engine } from '../../audio/engine';
-import { downloadBlob, exportMidi, exportWav } from '../../audio/export';
+import { downloadBlob, exportMidi, exportMp3, exportWav } from '../../audio/export';
 import { listMicrophones, micStatus, requestMicrophoneAccess, type MicStatus } from '../../detection/recorder';
 import { MicNotice } from '../../components/MicNotice';
 import { store, newProject, isProject } from '../../state/store';
@@ -49,15 +49,27 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
   }
 
   const songIsEmpty = () => !store.project.clips.length;
+  let mp3Kbps: 192 | 320 = localStorage.getItem('melo.mp3kbps') === '192' ? 192 : 320;
+  const kbpsSelect = h(
+    'select',
+    { class: 'input input--auto', 'aria-label': t('settings.mp3Quality'), title: t('settings.mp3Quality') },
+    h('option', { value: '320', selected: mp3Kbps === 320 }, '320 kbps'),
+    h('option', { value: '192', selected: mp3Kbps === 192 }, '192 kbps'),
+  ) as HTMLSelectElement;
+  kbpsSelect.addEventListener('change', () => {
+    mp3Kbps = kbpsSelect.value === '192' ? 192 : 320;
+    localStorage.setItem('melo.mp3kbps', String(mp3Kbps));
+  });
 
-  async function doExportWav() {
+  async function doExportWav(format: 'wav' | 'mp3' = 'wav') {
     if (songIsEmpty()) return toast(t('toast.emptySong'), 'error');
     if (busy) return;
     busy = true;
     toast(t('settings.exporting'));
     try {
       engine.stop();
-      downloadBlob(await exportWav(store.project), 'melo-song.wav');
+      if (format === 'mp3') downloadBlob(await exportMp3(store.project, mp3Kbps), 'melo-song.mp3');
+      else downloadBlob(await exportWav(store.project), 'melo-song.wav');
       toast(t('toast.exported'));
     } catch (e) {
       console.error(e);
@@ -199,7 +211,9 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
         h(
           'div',
           { class: 'button-row' },
-          Button({ label: t('settings.exportWav'), icon: 'download', variant: 'primary', onClick: () => void doExportWav() }),
+          Button({ label: t('settings.exportMp3'), icon: 'download', variant: 'primary', onClick: () => void doExportWav('mp3') }),
+          kbpsSelect,
+          Button({ label: t('settings.exportWav'), icon: 'download', onClick: () => void doExportWav() }),
           Button({ label: t('settings.exportMidi'), icon: 'note', onClick: doExportMidi }),
         ),
       ]),

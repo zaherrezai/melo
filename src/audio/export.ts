@@ -43,6 +43,24 @@ export async function exportWav(project: Project): Promise<Blob> {
   return audioBufferToWav(await renderSong(project));
 }
 
+/** MP3 (192 or 320 kbps), encoded in a worker so the page stays responsive. */
+export async function exportMp3(project: Project, kbps: 192 | 320 = 320): Promise<Blob> {
+  const buffer = await renderSong(project);
+  const left = buffer.getChannelData(0).slice();
+  const right = (buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : buffer.getChannelData(0)).slice();
+  const worker = new Worker(new URL('./mp3Worker.ts', import.meta.url), { type: 'module' });
+  try {
+    const parts = await new Promise<Uint8Array[]>((resolve, reject) => {
+      worker.onmessage = (e) => e.data.done && resolve(e.data.done);
+      worker.onerror = (e) => reject(e);
+      worker.postMessage({ left, right, sampleRate: buffer.sampleRate, kbps }, [left.buffer, right.buffer]);
+    });
+    return new Blob(parts as BlobPart[], { type: 'audio/mpeg' });
+  } finally {
+    worker.terminate();
+  }
+}
+
 /** One MIDI track per row; repeats and higher/lower are written out as real notes. */
 export function exportMidi(project: Project): Blob {
   const midi = new Midi();

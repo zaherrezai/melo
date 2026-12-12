@@ -313,3 +313,4 @@ VST/AU plugins cannot run in a browser at all.
 - Layout: effects row full width, then Synth and Extra effects side by side; row volume slider kept inside the header.
 
 - PWA: public/manifest.webmanifest, public/sw.js (network-first pages, cache-first assets, offline after first visit), icons in public/icons, registered in main.ts only top-level on HTTPS/localhost (not in the artifact frame). .github/workflows/pages.yml deploys dist to GitHub Pages on push to master/main.
+- MP3 export: exportMp3 (export.ts) renders, then encodes in a module worker (audio/mp3Worker.ts, @breezystack/lamejs, LGPL, own chunk). Settings: "Save as MP3" + 192/320 kbps select (localStorage melo.mp3kbps).

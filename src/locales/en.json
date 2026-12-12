@@ -736,5 +736,7 @@
   "synth.subOctave.hint": "How far under the note the sub plays.",
   "synth.punch.hint": "The sub starts higher and drops quickly to the note, like an 808: a hard hit at the start.",
   "synth.drive.hint": "Pushes the sound for a stronger, saturated, aggressive tone.",
-  "synth.lowBoost.hint": "More of the very low sounds (shelf at 90 Hz)."
+  "synth.lowBoost.hint": "More of the very low sounds (shelf at 90 Hz).",
+  "settings.exportMp3": "Save as MP3",
+  "settings.mp3Quality": "MP3 quality"
 }

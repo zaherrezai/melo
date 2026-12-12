@@ -736,5 +736,7 @@
   "synth.subOctave.hint": "Sub چقدر پایین‌تر از نت پخش شود.",
   "synth.punch.hint": "Sub بالاتر شروع می‌شود و سریع به نت می‌افتد، مثل 808: یک ضربه محکم در شروع.",
   "synth.drive.hint": "صدا را هُل می‌دهد تا قوی‌تر، اشباع‌شده و تهاجمی‌تر شود.",
-  "synth.lowBoost.hint": "صداهای خیلی بم بیشتر (shelf روی 90 هرتز)."
+  "synth.lowBoost.hint": "صداهای خیلی بم بیشتر (shelf روی 90 هرتز).",
+  "settings.exportMp3": "ذخیره به‌صورت MP3",
+  "settings.mp3Quality": "کیفیت MP3"
 }

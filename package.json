@@ -12,6 +12,7 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@fontsource/inter": "^5.3.2",
     "@fontsource/vazirmatn": "^5.3.1",
     "@spotify/basic-pitch": "^1.0.1",
