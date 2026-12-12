@@ -635,7 +635,73 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   async function finishRecording() {
     if (rec.kind !== 'recording') return;
     const r = rec.rec;
+    if (drums()) return beatFrom(() => r.stop(), t('tune.recording'));
     await detectFrom(() => r.stop(), defaultDetectSettings('hum'), t('tune.recording'));
+  }
+
+  /** Mouth drums → a beat: kicks, snares and hi-hats on the grid (detection/beatbox.ts). */
+  let beatSensitivity = 0.5;
+  async function beatFrom(getAudio: () => Promise<AudioBuffer>, name: string) {
+    engine.stop();
+    rec = { kind: 'detecting', pct: 0 };
+    renderToolbar();
+    try {
+      const audio = await getAudio();
+      lastAudio = { audio, name };
+      const { detectBeats, mixDown } = await import('../../detection/beatbox');
+      const result = detectBeats(mixDown(audio), audio.sampleRate, { sensitivity: beatSensitivity });
+      if (!result.hits.length) toast(t('beat.none'), 'error');
+      else {
+        commit(() => {
+          const d = draft();
+          d.notes = result.hits.map((hit) => ({ id: uid('n'), pitch: hit.pitch, start: hit.step / 4, duration: 0.25, velocity: hit.velocity }));
+          d.bars = Math.min(MAX_BARS, Math.max(1, result.bars));
+        });
+        beatGrid.render();
+        toast(t('beat.found', { n: result.hits.length }));
+      }
+      showBeatNotice(result.hits, result.tempo, audio);
+    } catch (e) {
+      console.error(e);
+      toast(t('toast.detectFailed'), 'error');
+    } finally {
+      rec = { kind: 'idle' };
+      renderToolbar();
+      renderCursor();
+    }
+  }
+
+  /** What was found, the speed it was made at, and "fewer / more hits" to try again. */
+  function showBeatNotice(hits: { pitch: number }[], tempo: number, audio: AudioBuffer) {
+    const count = (...p: number[]) => hits.filter((x) => p.includes(x.pitch)).length;
+    const song = store.project.tempo;
+    const again = (d: number) => {
+      beatSensitivity = Math.min(0.95, Math.max(0.05, beatSensitivity + d));
+      void beatFrom(async () => audio, lastAudio?.name ?? '');
+    };
+    micNoticeHost.replaceChildren(
+      h(
+        'div',
+        { class: 'notice' },
+        h('span', { class: 'notice__icon', html: iconSvg('drums') }),
+        h(
+          'div',
+          { class: 'notice__text' },
+          h('strong', {}, t('beat.summary', { kick: count(36), snare: count(38), hat: count(42, 46) })),
+          h('p', {}, Math.abs(tempo - song) > 3 ? t('beat.speedDiff', { mine: tempo, song }) : t('beat.speedSame')),
+          h(
+            'div',
+            { class: 'button-row' },
+            Math.abs(tempo - song) > 3
+              ? Button({ label: t('beat.useSpeed', { n: tempo }), variant: 'primary', onClick: () => (store.update((p) => (p.tempo = tempo)), showBeatNotice(hits, tempo, audio)) })
+              : null,
+            Button({ label: t('beat.fewer'), variant: 'subtle', onClick: () => again(0.15) }),
+            Button({ label: t('beat.more'), variant: 'subtle', onClick: () => again(-0.15) }),
+            Button({ label: t('mic.close'), variant: 'subtle', onClick: () => micNoticeHost.replaceChildren() }),
+          ),
+        ),
+      ),
+    );
   }
 
   /** A saved recording (e.g. a voice memo) can be used instead of the live microphone. */
@@ -676,6 +742,22 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
             Button({ label: t('detect.hum'), icon: 'mic', onClick: () => choose('hum') }),
             Button({ label: t('detect.songMelody'), icon: 'lead', onClick: () => choose('songMelody') }),
             Button({ label: t('detect.song'), icon: 'layers', onClick: () => choose('song') }),
+            Button({
+              label: t('beat.fromFile'),
+              icon: 'drums',
+              onClick: () => {
+                micNoticeHost.replaceChildren();
+                if (!drums()) setMode('drums');
+                void beatFrom(async () => {
+                  const ctx = new AudioContext();
+                  try {
+                    return await ctx.decodeAudioData(await file.arrayBuffer());
+                  } finally {
+                    void ctx.close();
+                  }
+                }, file.name);
+              },
+            }),
             Button({ label: t('mic.close'), variant: 'subtle', onClick: () => micNoticeHost.replaceChildren() }),
           ),
         ),
@@ -950,15 +1032,12 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
           {
             id: 'record',
             icon: rec.kind === 'recording' ? 'stop' : 'mic',
-            label: rec.kind === 'recording' ? t('studio.stopRecording') : t('studio.record'),
+            label: rec.kind === 'recording' ? t('studio.stopRecording') : drums() ? t('studio.recordBeat') : t('studio.record'),
             primary: true,
             tone: 'record',
             disabled: rec.kind === 'detecting',
-            // Humming makes a melody: from the drums, switch to the last melody sound first.
-            onClick: () => {
-              if (drums() && rec.kind === 'idle') setMode('melody');
-              void toggleRecord();
-            },
+            // In Melody, humming becomes notes; in Drums, mouth drums ("b", "k", "ts") become a beat.
+            onClick: () => void toggleRecord(),
           },
         ],
       },

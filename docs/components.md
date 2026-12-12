@@ -326,3 +326,8 @@ VST/AU plugins cannot run in a browser at all.
 - "Add drum" picker: group tabs (`melo.drumPickerGroup`), one card per drum family (kick/kick2 etc.), sounds split into Recorded / Electronic, tags show the rows in the beat; "+ Another" adds the family's second row.
 - Clip settings: Slide buttons removed (Slide up/down are time effects); an old clip with a slide shows "Off".
 - `shift` sound param (−24..+12 semitones, "Deeper" column first in Synth): `createInstrument` wraps every melodic sound and moves all its notes. `SLOT_START` gives the four slider effects audible start values if used as slots (they stay out of the effect lists: Room / Echo / Filter / Warm drive are their box versions).
+
+## Mouth drums (Dec 12 2026)
+- `detection/beatbox.ts` `detectBeats(samples, sr, {sensitivity, tempo})`: log spectral flux onsets (FFT 1024, hop 256, local-median threshold, 70 ms min gap, above room noise) → kind from the *new* energy at the hit (spectrum minus the one 4 hops before): kick = dull (<700 Hz centroid or low share), hi-hat = hissy (>6 kHz), else snare; with ≥6 hits a 3-group brightness grouping (log centroid) decides, open hat = hi-hat ringing >180 ms → speed from the best half-beat grid fit (60–180, prior around 100) → quarter-beat steps from the first hit. Synthetic test: 550/552 hits, tempo 36/36.
+- Studio Drums mode: the record button is "Make a beat with your mouth" (no longer switches to Melody); a file can be opened as "Mouth drums". Notice: counts, "Use speed N" when the beat's speed differs from the song, Fewer / More hits (sensitivity ±0.15, re-run on the kept audio).
+- Microphone: echoCancellation / noiseSuppression / autoGainControl are off (noise suppression removed "ts" and "k" sounds).

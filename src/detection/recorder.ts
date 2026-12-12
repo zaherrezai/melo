@@ -65,9 +65,11 @@ export async function startRecording(deviceId: string | null): Promise<Recording
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       deviceId: deviceId ? { exact: deviceId } : undefined,
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
+      // Music, not a phone call: noise suppression cuts short mouth-drum sounds ("ts", "k") as "noise",
+      // and automatic gain makes every hit equally loud, so all three are off.
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
     },
   });
   const ctx = new AudioContext();

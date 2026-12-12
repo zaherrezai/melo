@@ -745,5 +745,15 @@
   "drums.electronic": "Electronic",
   "synth.deep": "Deeper",
   "synth.deep.word": "Low ↔ high",
-  "synth.shift.hint": "Moves the whole sound lower or higher. −12 = a lot deeper (a big, heavy bass)."
+  "synth.shift.hint": "Moves the whole sound lower or higher. −12 = a lot deeper (a big, heavy bass).",
+  "beat.none": "No drum sounds found. Try louder and closer to the microphone, or “More hits”.",
+  "beat.found": "{n} drum hits found",
+  "beat.summary": "Your beat: {kick} kicks, {snare} snares, {hat} hi-hats",
+  "beat.speedDiff": "You made it at speed {mine}; the song is at {song}. The pattern is kept either way.",
+  "beat.speedSame": "Made at the song's speed.",
+  "beat.useSpeed": "Use speed {n}",
+  "beat.fewer": "Fewer hits",
+  "beat.more": "More hits",
+  "beat.fromFile": "Mouth drums (a beat)",
+  "studio.recordBeat": "Make a beat with your mouth"
 }
