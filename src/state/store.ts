@@ -1,4 +1,4 @@
-import type { Effects, Pattern, Project, Track, TrackKind } from '../models';
+import type { Pattern, Project, Track, TrackKind } from '../models';
 import { PROJECT_VERSION, defaultEffects, uid } from '../models';
 
 /** App state: the saved project plus UI-only state. Components subscribe and re-render. */
@@ -10,6 +10,7 @@ export interface UiState {
   tab: Tab;
   selection: Selection;
   tool: 'draw' | 'erase';
+  writeKeys: boolean; // notes played on the keys are written onto the grid
   micId: string | null;
 }
 
@@ -62,7 +63,7 @@ function load(): Project {
 }
 
 function loadUi(): UiState {
-  const ui: UiState = { tab: 'studio', selection: null, tool: 'draw', micId: null };
+  const ui: UiState = { tab: 'studio', selection: null, tool: 'draw', writeKeys: true, micId: null };
   try {
     const saved = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     if (saved.tab === 'studio' || saved.tab === 'arrange' || saved.tab === 'settings') ui.tab = saved.tab;
@@ -132,7 +133,3 @@ class Store {
 }
 
 export const store = new Store();
-
-export function setEffect(target: Effects, key: keyof Effects, value: number): void {
-  target[key] = value;
-}

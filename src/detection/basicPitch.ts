@@ -2,15 +2,18 @@ import * as tf from '@tensorflow/tfjs';
 import { BasicPitch, addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '@spotify/basic-pitch';
 import type { Note } from '../models';
 import { BEATS_PER_BAR, uid } from '../models';
+import { trackPitch } from './pitchTrack';
 
 /**
- * Hum -> notes. Runs Spotify's Basic Pitch model in the browser, then turns its
- * output into a clean single melody snapped to a sixteenth-note grid.
+ * Hum -> notes. First a single-voice pitch tracker made for humming (pitchTrack.ts);
+ * if it finds nothing, Spotify's Basic Pitch model runs in the browser as a fallback.
+ * The result is cleaned into one melody snapped to a sixteenth-note grid.
  */
 
 const MODEL_RATE = 22050;
 const GRID = 0.25; // beats (sixteenth note)
-const MIN_AMPLITUDE = 0.25;
+const MIN_AMPLITUDE = 0.12;
+const TRACK_RATE = 16000;
 const VOICE_MIN_HZ = 70;
 const VOICE_MAX_HZ = 1100;
 
@@ -49,9 +52,9 @@ function getModel(): BasicPitch {
 }
 
 /** Downmix to mono and resample to 22050 Hz, as the model expects. */
-async function toModelBuffer(input: AudioBuffer): Promise<AudioBuffer> {
-  const length = Math.ceil(input.duration * MODEL_RATE);
-  const offline = new OfflineAudioContext(1, Math.max(1, length), MODEL_RATE);
+async function resample(input: AudioBuffer, rate: number): Promise<AudioBuffer> {
+  const length = Math.ceil(input.duration * rate);
+  const offline = new OfflineAudioContext(1, Math.max(1, length), rate);
   const src = offline.createBufferSource();
   src.buffer = input;
   src.connect(offline.destination);
@@ -65,7 +68,18 @@ export interface DetectResult {
 }
 
 export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?: (pct: number) => void): Promise<DetectResult> {
-  const resampled = await toModelBuffer(audio);
+  // 1) Pitch tracker for a single voice (fast, no model download).
+  onProgress?.(0.05);
+  const tracked = trackPitch(await resample(audio, TRACK_RATE));
+  onProgress?.(0.5);
+  const fromTracker = toMelody(tracked, tempo);
+  if (fromTracker.notes.length) {
+    onProgress?.(1);
+    return fromTracker;
+  }
+
+  // 2) Fallback: Basic Pitch.
+  const resampled = await resample(audio, MODEL_RATE);
   const frames: number[][] = [];
   const onsets: number[][] = [];
   const contours: number[][] = [];
@@ -82,7 +96,7 @@ export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?
   const events = noteFramesToTime(
     addPitchBendsToNoteEvents(
       contours,
-      outputToNotesPoly(frames, onsets, 0.5, 0.3, 11, true, VOICE_MAX_HZ, VOICE_MIN_HZ, true),
+      outputToNotesPoly(frames, onsets, 0.35, 0.2, 8, true, VOICE_MAX_HZ, VOICE_MIN_HZ, true),
     ),
   );
   return toMelody(events, tempo);

@@ -1,4 +1,5 @@
 import type { Effects } from './Effects';
+import type { PluginSlot } from '../audio/plugins/types';
 
 export type TrackKind = 'melody' | 'bass' | 'row3' | 'row4';
 
@@ -9,4 +10,5 @@ export interface Track {
   kind: TrackKind; // decides the row color
   muted: boolean;
   effects: Effects; // row sound, inherited by clips without their own effects
+  plugins?: PluginSlot[]; // extra effects for the whole row, after the clips' own sound
 }

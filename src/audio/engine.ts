@@ -2,6 +2,8 @@ import * as Tone from 'tone';
 import presets from './presets.json';
 import { EffectChain } from './effects';
 import { createInstrument, loadPianoSamples, type Instrument } from './instruments';
+import { PluginChain } from './plugins/chain';
+import type { PluginSlot } from './plugins/types';
 import type { Clip, Effects, Pattern, Project, Track } from '../models';
 import { BEATS_PER_BAR } from '../models';
 
@@ -24,12 +26,21 @@ interface ScheduledNote {
 }
 
 interface BuiltSchedule {
-  groups: Map<string, { presetId: string; effects: Effects }>;
+  groups: Map<string, { presetId: string; effects: Effects; bus: string }>;
+  buses: Map<string, PluginSlot[]>; // one insert chain per row (or the Studio)
   notes: ScheduledNote[];
   lengthBeats: number;
 }
 
 const SLIDE = presets.slide;
+const STUDIO_BUS = 'studio';
+
+/*
+ * Signal flow (where plugins sit):
+ *   instrument -> core effects (Space/Echo/Grit/Tone of the clip or row)
+ *              -> row insert slots (track.plugins; in Studio: draft.plugins)
+ *              -> master slots (project.masterPlugins) -> speakers / WAV file
+ */
 
 // ---------- schedule building (pure: project -> list of note events) ----------
 
@@ -41,22 +52,25 @@ function clipNotes(pattern: Pattern, clip: Pick<Clip, 'length'>) {
 function buildSchedule(project: Project, mode: PlayMode): BuiltSchedule {
   const secPerBeat = 60 / project.tempo;
   const groups: BuiltSchedule['groups'] = new Map();
+  const buses: BuiltSchedule['buses'] = new Map();
   const notes: ScheduledNote[] = [];
 
   if (mode === 'pattern') {
     const p = project.draft;
     const key = 'studio';
-    groups.set(key, { presetId: p.presetId, effects: p.effects });
+    groups.set(key, { presetId: p.presetId, effects: p.effects, bus: STUDIO_BUS });
+    buses.set(STUDIO_BUS, p.plugins ?? []);
     for (const n of p.notes) {
       const dur = n.duration * secPerBeat;
       notes.push({ beat: n.start, groupKey: key, play: (inst, t) => inst.trigger(n.pitch, dur, t, n.velocity) });
     }
-    return { groups, notes, lengthBeats: p.bars * BEATS_PER_BAR };
+    return { groups, buses, notes, lengthBeats: p.bars * BEATS_PER_BAR };
   }
 
   const patterns = new Map(project.patterns.map((p) => [p.id, p]));
   let endBar = 0;
   for (const track of project.tracks) {
+    buses.set(track.id, track.plugins ?? []);
     const trackClips = project.clips.filter((c) => c.trackId === track.id).sort((a, b) => a.start - b.start);
     for (const clip of trackClips) {
       endBar = Math.max(endBar, clip.start + clip.length);
@@ -66,11 +80,11 @@ function buildSchedule(project: Project, mode: PlayMode): BuiltSchedule {
       const effects = clip.effects ?? track.effects;
       // Clips with their own effects get their own chain; others share the row chain.
       const key = `${track.id}|${pattern.presetId}|${clip.effects ? clip.id : 'row'}`;
-      if (!groups.has(key)) groups.set(key, { presetId: pattern.presetId, effects });
+      if (!groups.has(key)) groups.set(key, { presetId: pattern.presetId, effects, bus: track.id });
       scheduleClip(clip, pattern, track, trackClips, patterns, key, secPerBeat, notes);
     }
   }
-  return { groups, notes, lengthBeats: Math.max(1, endBar) * BEATS_PER_BAR };
+  return { groups, buses, notes, lengthBeats: Math.max(1, endBar) * BEATS_PER_BAR };
 }
 
 function scheduleClip(
@@ -123,6 +137,8 @@ type PositionListener = (beat: number, playing: boolean) => void;
 
 class Engine {
   private master: Tone.Gain | null = null;
+  private masterChain: PluginChain | null = null;
+  private buses = new Map<string, PluginChain>();
   private groups = new Map<string, Group & { presetId: string }>();
   private previewChain: EffectChain | null = null;
   private previewInsts = new Map<string, Instrument>();
@@ -146,7 +162,10 @@ class Engine {
     this.started = true;
     await Tone.start();
     Tone.getContext().lookAhead = 0.05;
-    this.master = new Tone.Gain(0.9).toDestination();
+    const out = new Tone.Gain(0.9).toDestination();
+    this.masterChain = new PluginChain(this.getProject().masterPlugins ?? []);
+    this.masterChain.output.connect(out);
+    this.master = this.masterChain.input;
     // If samples were not ready for the first preview, rebuild previews once they are.
     void loadPianoSamples().then((ok) => ok && this.resetPreview());
   }
@@ -217,6 +236,7 @@ class Engine {
     const built = buildSchedule(this.getProject(), this.mode);
     for (const [key, info] of built.groups) this.groups.get(key)?.chain.apply(info.effects);
     this.previewChain?.apply(this.getProject().draft.effects);
+    this.syncPlugins();
   }
 
   private reschedule(): void {
@@ -243,7 +263,7 @@ class Engine {
       const existing = this.groups.get(key);
       if (existing) existing.chain.apply(info.effects);
       else {
-        const chain = new EffectChain(info.effects, this.master!);
+        const chain = new EffectChain(info.effects, this.bus(info.bus, built.buses.get(info.bus) ?? []).input);
         this.groups.set(key, { presetId: info.presetId, chain, inst: createInstrument(info.presetId, chain.input) });
       }
     }
@@ -264,6 +284,26 @@ class Engine {
         Tone.getDraw().schedule(() => this.stop(), time);
       }, endTicks);
     }
+  }
+
+  /** The insert chain of a row (created on first use). */
+  private bus(key: string, slots: PluginSlot[]): PluginChain {
+    let chain = this.buses.get(key);
+    if (!chain) {
+      chain = new PluginChain(slots);
+      chain.output.connect(this.master!);
+      this.buses.set(key, chain);
+    }
+    return chain;
+  }
+
+  /** Pushes plugin slot changes (added, removed, values) into the running chains. */
+  private syncPlugins(): void {
+    if (!this.started) return;
+    const project = this.getProject();
+    this.masterChain?.update(project.masterPlugins ?? []);
+    this.buses.get(STUDIO_BUS)?.update(project.draft.plugins ?? []);
+    for (const track of project.tracks) this.buses.get(track.id)?.update(track.plugins ?? []);
   }
 
   get positionBeats(): number {
@@ -290,7 +330,7 @@ class Engine {
   // ----- keyboard and preset preview (Studio) -----
 
   private previewInstrument(presetId: string): Instrument {
-    if (!this.previewChain) this.previewChain = new EffectChain(this.getProject().draft.effects, this.master!);
+    if (!this.previewChain) this.previewChain = new EffectChain(this.getProject().draft.effects, this.bus(STUDIO_BUS, this.getProject().draft.plugins ?? []).input);
     let inst = this.previewInsts.get(presetId);
     if (!inst) {
       inst = createInstrument(presetId, this.previewChain.input);
@@ -342,8 +382,18 @@ export async function renderSong(project: Project, tailSeconds = 3): Promise<Aud
     transport.bpm.value = project.tempo;
     const groups = new Map<string, Group>();
     const ready: Promise<void>[] = [];
+    const master = new PluginChain(project.masterPlugins ?? []);
+    master.output.connect(destination);
+    ready.push(master.ready());
+    const buses = new Map<string, PluginChain>();
+    for (const [key, slots] of built.buses) {
+      const bus = new PluginChain(slots);
+      bus.output.connect(master.input);
+      buses.set(key, bus);
+      ready.push(bus.ready());
+    }
     for (const [key, info] of built.groups) {
-      const chain = new EffectChain(info.effects, destination);
+      const chain = new EffectChain(info.effects, buses.get(info.bus)?.input ?? master.input);
       ready.push(chain.ready());
       groups.set(key, { chain, inst: createInstrument(info.presetId, chain.input) });
     }

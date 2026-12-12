@@ -11,22 +11,127 @@ import { PRESETS } from '../../audio/instruments';
 import presets from '../../audio/presets.json';
 import { startRecording, type Recording } from '../../detection/recorder';
 import { store, newPattern } from '../../state/store';
-import { EFFECT_KEYS, BEATS_PER_BAR, type Effects } from '../../models';
-import { PianoKeyboard } from './PianoKeyboard';
+import { EFFECT_KEYS, BEATS_PER_BAR, uid, type Clip, type Effects, type Note, type Pattern } from '../../models';
 import { PianoRoll } from './PianoRoll';
+import { trackName } from '../arrange/Track';
+import { PluginSlots } from '../../components/PluginSlots';
+import { AdvancedPanel } from '../../components/AdvancedPanel';
+import { ECHO, GRIT, SPACE, TONE } from '../../audio/plugins/builtin';
+import { resolveEffectParams } from '../../audio/effects';
 
 const ROLL_LOW = 36; // C2
 const ROLL_HIGH = 84; // C6
-const KEYS_LOW = 48; // C3
-const KEYS_HIGH = 84; // C6
 const MAX_BARS = 8;
 const MAX_RECORD_SECONDS = 30;
+const GRID = 0.25;
+const UNDO_LIMIT = 50;
+
+/** Computer keys -> semitones above the current base note (physical key positions, so QWERTZ works too). */
+const KEY_SEMITONES: Record<string, number> = {
+  KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9,
+  KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16,
+};
 
 type RecState = { kind: 'idle' } | { kind: 'recording'; rec: Recording; startedAt: number } | { kind: 'detecting'; pct: number };
+type Snapshot = { notes: Note[]; bars: number };
 
 export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   let rec: RecState = { kind: 'idle' };
   const draft = () => store.project.draft;
+  const totalBeats = () => draft().bars * BEATS_PER_BAR;
+  const notesEnd = () => Math.max(0, ...draft().notes.map((n) => n.start + n.duration));
+
+  // ---- undo ----
+  const snap = (): Snapshot => structuredClone({ notes: draft().notes, bars: draft().bars });
+  const undoStack: Snapshot[] = [];
+  let lastSnap = snap();
+  /** Every change to the notes goes through here, so it can be undone. */
+  function commit(mutate?: () => void) {
+    undoStack.push(lastSnap);
+    if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+    store.update(() => mutate?.());
+    lastSnap = snap();
+  }
+  function undo() {
+    const prev = undoStack.pop();
+    if (!prev) return;
+    store.update(() => Object.assign(draft(), prev));
+    lastSnap = snap();
+    cursor = notesEnd();
+    renderCursor();
+  }
+
+  // ---- playing with piano keys / computer keys, written onto the grid ----
+  let cursor = notesEnd(); // where the next played note goes when not playing back
+  let baseNote = 60; // computer key "A" plays this note
+  const held = new Map<number, { note: Note | null; t0: number }>();
+
+  function keyDown(m: number) {
+    void engine.noteOn(draft().presetId, m);
+    if (held.has(m)) return;
+    if (!store.ui.writeKeys) {
+      held.set(m, { note: null, t0: performance.now() });
+      roll.setActive(new Set(held.keys()));
+      return;
+    }
+    const d = draft();
+    const live = engine.isPlaying && engine.playMode === 'pattern';
+    const start = live ? (Math.round(engine.positionBeats / GRID) * GRID) % totalBeats() : cursor;
+    if (start >= MAX_BARS * BEATS_PER_BAR) return;
+    if (start >= totalBeats()) d.bars = Math.min(MAX_BARS, Math.floor(start / BEATS_PER_BAR) + 1);
+    undoStack.push(lastSnap);
+    const note: Note = { id: uid('n'), pitch: m, start, duration: GRID, velocity: 0.8 };
+    d.notes.push(note);
+    held.set(m, { note, t0: performance.now() });
+    roll.render();
+    roll.setActive(new Set(held.keys()));
+  }
+
+  function keyUp(m: number) {
+    engine.noteOff(draft().presetId, m);
+    const hold = held.get(m);
+    held.delete(m);
+    roll.setActive(new Set(held.keys()));
+    if (!hold?.note) return;
+    const d = draft();
+    const beats = ((performance.now() - hold.t0) / 1000) * (store.project.tempo / 60);
+    let dur = Math.max(GRID, Math.round(beats / GRID) * GRID);
+    const end = hold.note.start + dur;
+    if (end > totalBeats()) d.bars = Math.min(MAX_BARS, Math.ceil(end / BEATS_PER_BAR));
+    dur = Math.min(dur, totalBeats() - hold.note.start);
+    hold.note.duration = dur;
+    if (!(engine.isPlaying && engine.playMode === 'pattern')) cursor = Math.max(cursor, hold.note.start + dur);
+    store.update(() => undefined);
+    lastSnap = snap();
+  }
+
+  const typing = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest?.('input, select, textarea');
+  const onKeyboard = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
+    if (e.code === 'KeyZ' || e.code === 'KeyX') {
+      if (e.type === 'keydown' && !e.repeat) {
+        baseNote = Math.max(ROLL_LOW, Math.min(ROLL_HIGH - 12, baseNote + (e.code === 'KeyX' ? 12 : -12)));
+        renderHint();
+      }
+      return;
+    }
+    const semi = KEY_SEMITONES[e.code];
+    if (semi === undefined) return;
+    e.preventDefault();
+    const m = baseNote + semi;
+    if (m > ROLL_HIGH) return;
+    if (e.type === 'keydown' && !e.repeat) keyDown(m);
+    else if (e.type === 'keyup') keyUp(m);
+  };
+  const onUndoKey = (e: KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing(e)) {
+      e.preventDefault();
+      undo();
+    }
+  };
+  window.addEventListener('keydown', onKeyboard);
+  window.addEventListener('keyup', onKeyboard);
+  window.addEventListener('keydown', onUndoKey);
 
   const roll = PianoRoll({
     low: ROLL_LOW,
@@ -34,22 +139,18 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     getPattern: draft,
     getTool: () => store.ui.tool,
     onPreview: (m) => void engine.playNote(draft().presetId, m, 0.5),
-    onCommit: () => store.update(() => undefined),
-  });
-  const keyboard = PianoKeyboard({
-    low: KEYS_LOW,
-    high: KEYS_HIGH,
-    onDown: (m) => void engine.noteOn(draft().presetId, m),
-    onUp: (m) => engine.noteOff(draft().presetId, m),
+    onCommit: () => commit(),
+    onKeyDown: keyDown,
+    onKeyUp: keyUp,
   });
 
   const toolbarHost = h('div', { class: 'page__bar' });
   const statusHost = h('div', { class: 'studio__status' });
   const soundHost = h('div', { class: 'preset-grid' });
   const effectsHost = h('div', { class: 'stack' });
-  const emptyHint = h('p', { class: 'hint' }, t('studio.empty'));
+  const hintHost = h('p', { class: 'hint' });
 
-  // ---- actions ----
+  // ---- humming ----
   async function toggleRecord() {
     if (rec.kind === 'recording') return finishRecording();
     if (rec.kind === 'detecting') return;
@@ -93,7 +194,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     renderToolbar();
     try {
       const audio = await getAudio();
-      // Loaded on demand: the note-finding model is large.
+      // Loaded on demand: the note-finding code is large.
       const { detectNotes } = await import('../../detection/basicPitch');
       const result = await detectNotes(audio, store.project.tempo, (pct) => {
         rec = { kind: 'detecting', pct };
@@ -101,11 +202,14 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       });
       if (!result.notes.length) toast(t('toast.noNotesFound'), 'error');
       else {
-        store.update(() => {
+        fitIntoRange(result.notes);
+        commit(() => {
           draft().notes = result.notes;
-          draft().bars = result.bars;
+          draft().bars = Math.max(result.bars, 1);
         });
+        cursor = notesEnd();
         roll.scrollToNotes();
+        toast(t('toast.notesFound', { n: result.notes.length }));
       }
     } catch (e) {
       console.error(e);
@@ -113,7 +217,18 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     } finally {
       rec = { kind: 'idle' };
       renderToolbar();
+      renderCursor();
     }
+  }
+
+  /** Moves a melody by whole octaves so every note is visible on the grid. */
+  function fitIntoRange(notes: Note[]) {
+    const lo = Math.min(...notes.map((n) => n.pitch));
+    const hi = Math.max(...notes.map((n) => n.pitch));
+    let shift = 0;
+    while (lo + shift < ROLL_LOW) shift += 12;
+    while (hi + shift > ROLL_HIGH && lo + shift - 12 >= ROLL_LOW) shift -= 12;
+    notes.forEach((n) => (n.pitch = Math.max(ROLL_LOW, Math.min(ROLL_HIGH, n.pitch + shift))));
   }
 
   function meterLoop() {
@@ -127,6 +242,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     requestAnimationFrame(meterLoop);
   }
 
+  // ---- editing ----
   function shiftPitch(dir: -1 | 1) {
     const step = presets.pitchStep * dir;
     const notes = draft().notes;
@@ -134,13 +250,14 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     const lo = Math.min(...notes.map((n) => n.pitch));
     const hi = Math.max(...notes.map((n) => n.pitch));
     if (lo + step < ROLL_LOW || hi + step > ROLL_HIGH) return;
-    store.update(() => notes.forEach((n) => (n.pitch += step)));
+    commit(() => notes.forEach((n) => (n.pitch += step)));
     void engine.playNote(draft().presetId, (dir > 0 ? hi : lo) + step, 0.5);
   }
 
   function setBars(bars: number) {
     const b = Math.max(1, Math.min(MAX_BARS, bars));
-    store.update(() => {
+    cursor = Math.min(cursor, b * BEATS_PER_BAR);
+    commit(() => {
       const d = draft();
       d.bars = b;
       const limit = b * BEATS_PER_BAR;
@@ -149,11 +266,22 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     });
   }
 
-  function save(asNew: boolean) {
+  function clearNotes() {
+    cursor = 0;
+    commit(() => (draft().notes = []));
+  }
+
+  // ---- clips ----
+  /** Saves the notes as a clip (or updates the clip being edited). Returns it. */
+  function save(asNew: boolean, quiet = false): Pattern | null {
     const d = draft();
-    if (!d.notes.length) return toast(t('toast.noNotes'), 'error');
+    if (!d.notes.length) {
+      toast(t('toast.noNotes'), 'error');
+      return null;
+    }
     const sourceId = store.project.draftSourceId;
     const existing = !asNew && sourceId ? store.project.patterns.find((p) => p.id === sourceId) : undefined;
+    let result: Pattern | null = existing ?? null;
     store.update((p) => {
       const copy = structuredClone(d);
       if (existing) {
@@ -162,20 +290,43 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         p.clips.filter((c) => c.patternId === existing.id).forEach((c) => (c.length = copy.bars));
       } else {
         const name = `${t('studio.melody')} ${p.patterns.length + 1}`;
-        const pattern = { ...copy, id: newPattern().id, name };
+        const pattern: Pattern = { ...copy, id: newPattern().id, name };
         p.patterns.push(pattern);
         p.draftSourceId = pattern.id;
+        result = pattern;
       }
     });
-    toast(existing ? t('toast.clipUpdated') : t('toast.clipSaved'));
+    if (!quiet) toast(existing ? t('toast.clipUpdated') : t('toast.clipSaved'));
+    return result;
+  }
+
+  /** Saves the clip and puts it at the end of the matching row in the song, in one step. */
+  function addToSong() {
+    const pattern = save(false, true);
+    if (!pattern) return;
+    const p = store.project;
+    const wantKind = pattern.presetId === 'bass' || pattern.presetId === 'subBass' ? 'bass' : 'melody';
+    const index = Math.max(0, p.tracks.findIndex((tr) => tr.kind === wantKind));
+    const track = p.tracks[index];
+    if (!track) return;
+    const start = Math.max(0, ...p.clips.filter((c) => c.trackId === track.id).map((c) => c.start + c.length));
+    const clip: Clip = { id: uid('c'), trackId: track.id, patternId: pattern.id, start, length: pattern.bars, transpose: 0, slide: { mode: 'off', length: 0.3 } };
+    store.update((proj) => {
+      if (!proj.clips.some((c) => c.trackId === track.id)) track.effects = { ...pattern.effects };
+      proj.clips.push(clip);
+    });
+    toast(t('toast.addedToSong', { row: trackName(track, index), bar: start + 1 }));
   }
 
   function newDraft() {
+    undoStack.length = 0;
+    cursor = 0;
     store.update((p) => {
       const keep = p.draft;
-      p.draft = { ...newPattern(), presetId: keep.presetId, effects: { ...keep.effects } };
+      p.draft = { ...newPattern(), presetId: keep.presetId, effects: { ...keep.effects }, plugins: structuredClone(keep.plugins ?? []) };
       p.draftSourceId = null;
     });
+    lastSnap = snap();
   }
 
   // ---- rendering ----
@@ -203,8 +354,10 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       {
         id: 'edit',
         items: [
+          { id: 'write', icon: 'keys', label: t('studio.write'), active: store.ui.writeKeys, onClick: () => store.setUi({ writeKeys: !store.ui.writeKeys }) },
           { id: 'draw', icon: 'pencil', label: t('studio.draw'), active: tool === 'draw', onClick: () => store.setUi({ tool: 'draw' }) },
           { id: 'erase', icon: 'eraser', label: t('studio.erase'), active: tool === 'erase', onClick: () => store.setUi({ tool: 'erase' }) },
+          { id: 'undo', icon: 'undo', label: t('studio.undo'), onClick: undo, disabled: !undoStack.length },
         ],
       },
       PitchGroup(shiftPitch, busy || !d.notes.length),
@@ -214,7 +367,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         items: [
           { id: 'shorter', icon: 'minus', label: t('studio.shorter'), onClick: () => setBars(d.bars - 1), disabled: d.bars <= 1 },
           { id: 'longer', icon: 'plus', label: t('studio.longer'), onClick: () => setBars(d.bars + 1), disabled: d.bars >= MAX_BARS },
-          { id: 'clear', icon: 'trash', label: t('studio.clear'), onClick: () => store.update(() => (draft().notes = [])), disabled: !d.notes.length },
+          { id: 'clear', icon: 'trash', label: t('studio.clear'), onClick: clearNotes, disabled: !d.notes.length },
         ],
         content: [h('span', { class: 'tb-value tb-value--wide' }, t('studio.bars', { n: d.bars }))],
       },
@@ -224,13 +377,14 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         items: [
           { id: 'new', icon: 'sparkle', label: t('studio.newDraft'), onClick: newDraft },
           { id: 'openRecording', icon: 'upload', label: t('studio.openRecording'), onClick: () => fileInput.click(), disabled: busy },
+          { id: 'save', icon: 'save', label: editing ? t('studio.update') : t('studio.save'), onClick: () => save(false), disabled: busy },
           ...(editing ? [{ id: 'saveNew', icon: 'copy', label: t('studio.saveNew'), onClick: () => save(true) }] : []),
         ],
       },
       {
-        id: 'save',
+        id: 'song',
         end: true,
-        items: [{ id: 'save', icon: 'save', label: editing ? t('studio.update') : t('studio.save'), showLabel: true, tone: 'accent', onClick: () => save(false), disabled: busy }],
+        items: [{ id: 'addToSong', icon: 'layers', label: t('studio.addToSong'), showLabel: true, tone: 'accent', onClick: addToSong, disabled: busy || !d.notes.length }],
       },
     ];
     toolbarHost.replaceChildren(Toolbar(groups));
@@ -253,6 +407,11 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     statusHost.hidden = !statusHost.childNodes.length;
   }
 
+  function renderHint() {
+    const keys = t('studio.keysHint', { note: `C${Math.floor(baseNote / 12) - 1}` });
+    hintHost.textContent = draft().notes.length ? keys : `${t('studio.empty')} ${keys}`;
+  }
+
   function renderSound() {
     const selected = draft().presetId;
     soundHost.replaceChildren(
@@ -269,15 +428,17 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   }
 
   function renderEffects() {
-    effectsHost.replaceChildren(...effectSliders(draft().effects, () => store.update(() => undefined, 'sound')));
+    const d = draft();
+    d.plugins ??= [];
+    effectsHost.replaceChildren(
+      ...effectSliders(d.effects, () => store.update(() => undefined, 'sound')),
+      PluginSlots(d.plugins, (structural) => store.update(() => undefined, structural ? 'project' : 'sound')),
+    );
   }
 
-  function renderAll() {
-    renderToolbar();
-    roll.render();
-    renderSound();
-    renderEffects();
-    emptyHint.hidden = draft().notes.length > 0;
+  function renderCursor() {
+    const live = engine.isPlaying && engine.playMode === 'pattern';
+    roll.setCursor(store.ui.writeKeys && !live ? cursor : null);
   }
 
   const unsub = store.subscribe((_s, kind) => {
@@ -285,18 +446,22 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     renderToolbar();
     roll.render();
     renderSound();
-    emptyHint.hidden = draft().notes.length > 0;
+    renderHint();
+    renderCursor();
     if (kind === 'project') renderEffects();
   });
 
   const unsubPos = engine.onPosition((beat, playing) => {
+    renderCursor();
+    const active = new Set(held.keys());
     if (!playing || engine.playMode !== 'pattern') {
       roll.setPlayhead(null);
-      keyboard.setActive(new Set());
+      roll.setActive(active);
       return;
     }
     roll.setPlayhead(beat);
-    keyboard.setActive(new Set(draft().notes.filter((n) => beat >= n.start && beat < n.start + n.duration).map((n) => n.pitch)));
+    for (const n of draft().notes) if (beat >= n.start && beat < n.start + n.duration) active.add(n.pitch);
+    roll.setActive(active);
   });
 
   const el = h(
@@ -308,11 +473,16 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       'div',
       { class: 'page__content' },
       statusHost,
-      Panel(t('studio.melody'), [emptyHint, roll.el, h('div', { class: 'keyboard-wrap', 'aria-label': t('studio.keyboard') }, keyboard.el)], { class: 'panel--melody' }),
+      Panel(t('studio.melody'), [hintHost, roll.el], { class: 'panel--melody' }),
       h('div', { class: 'studio__bottom' }, Panel(t('studio.sound'), [soundHost]), Panel(t('studio.effects'), [effectsHost])),
     ),
   );
-  renderAll();
+  renderToolbar();
+  roll.render();
+  renderSound();
+  renderEffects();
+  renderHint();
+  renderCursor();
   requestAnimationFrame(() => roll.scrollToNotes());
 
   return {
@@ -320,14 +490,32 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     dispose: () => {
       unsub();
       unsubPos();
+      window.removeEventListener('keydown', onKeyboard);
+      window.removeEventListener('keyup', onKeyboard);
+      window.removeEventListener('keydown', onUndoKey);
+      held.forEach((_v, m) => engine.noteOff(draft().presetId, m));
       if (rec.kind === 'recording') rec.rec.cancel();
     },
   };
 }
 
-/** The four effect sliders. Shared by Studio, row settings and clip settings. */
+/** The four effect sliders plus their closed "Advanced" panel. Shared by Studio, row settings and clip settings. */
 export function effectSliders(effects: Effects, onChange: () => void, disabled = false): HTMLElement[] {
-  return EFFECT_KEYS.map((key) =>
+  const adv = AdvancedPanel(
+    [SPACE, ECHO, GRIT, TONE].map((plugin) => ({
+      plugin,
+      get: (id: string) => resolveEffectParams(effects)[`${plugin.name}.${id}`],
+      set: (id: string, v: number) => {
+        (effects.advanced ??= {})[`${plugin.name}.${id}`] = v;
+        onChange();
+      },
+    })),
+    () => {
+      delete effects.advanced;
+      onChange();
+    },
+  );
+  const sliders = EFFECT_KEYS.map((key) =>
     MacroSlider({
       label: t(`effect.${key}` as TextKey),
       low: t(`effect.${key}.low` as TextKey),
@@ -336,8 +524,10 @@ export function effectSliders(effects: Effects, onChange: () => void, disabled =
       disabled,
       onInput: (v) => {
         effects[key] = v;
+        adv.refresh();
         onChange();
       },
     }),
   );
+  return [...sliders, adv.el];
 }

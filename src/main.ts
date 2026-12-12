@@ -14,6 +14,13 @@ import { store, type Tab } from './state/store';
 import { StudioPage } from './features/studio/StudioPage';
 import { ArrangePage } from './features/arrange/ArrangePage';
 import { SettingsPage } from './features/settings/SettingsPage';
+import { registerBuiltinPlugins, registerPlugin } from './audio/plugins';
+import { EXAMPLE_WIDEN } from './audio/plugins/custom';
+
+
+// Plugins must be registered before any sound is built.
+registerBuiltinPlugins();
+registerPlugin(EXAMPLE_WIDEN); // our own example plugin (src/audio/plugins/custom.ts)
 
 setLang(detectLang());
 engine.bind(() => store.project);

@@ -1,5 +1,6 @@
 import type { Note } from './Note';
 import type { Effects } from './Effects';
+import type { PluginSlot } from '../audio/plugins/types';
 
 /** The shared notes of a clip ("بسته"), produced in the Studio tab. */
 export interface Pattern {
@@ -9,4 +10,5 @@ export interface Pattern {
   bars: number; // length in 4/4 bars
   presetId: string; // instrument sound
   effects: Effects; // the sound chosen in Studio; becomes the row sound when dropped on an empty row
+  plugins?: PluginSlot[]; // extra effects chosen in Studio; also copied to an empty row
 }

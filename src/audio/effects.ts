@@ -1,16 +1,18 @@
 import * as Tone from 'tone';
 import presets from './presets.json';
-import type { Effects } from '../models';
+import type { EffectKey, Effects } from '../models';
 import { EFFECT_KEYS } from '../models';
+import { CORE_CHAIN } from './plugins/builtin';
+import type { MeloPlugin, PluginInstance } from './plugins/types';
 
 interface MacroTarget {
-  param: string;
+  param: string; // "<core plugin name>.<param id>", e.g. "space.wet"
   from: number;
   to: number;
   curve?: 'exp';
 }
 
-const MACROS = presets.macros as Record<keyof Effects, MacroTarget[]>;
+const MACROS = presets.macros as Record<EffectKey, MacroTarget[]>;
 
 function mapValue(t: MacroTarget, amount: number): number {
   const a = Math.min(1, Math.max(0, amount));
@@ -18,90 +20,50 @@ function mapValue(t: MacroTarget, amount: number): number {
   return t.from + (t.to - t.from) * a;
 }
 
+/** The real value of every core-effect setting, from the simple sliders plus any "Advanced" overrides. */
+export function resolveEffectParams(effects: Effects): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const plugin of CORE_CHAIN) for (const p of plugin.params) out[`${plugin.name}.${p.id}`] = p.default;
+  for (const key of EFFECT_KEYS) for (const t of MACROS[key]) out[t.param] = mapValue(t, effects[key]);
+  return { ...out, ...(effects.advanced ?? {}) };
+}
+
 /**
- * Four effects in series: filter -> distortion -> delay -> reverb.
- * Each macro slider maps to several Tone.js settings, as defined in presets.json.
+ * The fixed core chain under the four simple sliders: Tone -> Grit -> Echo -> Space,
+ * built from the built-in plugins. Each simple slider moves several plugin settings
+ * (mapping in presets.json); "Advanced" values override single settings.
  */
 export class EffectChain {
   readonly input: Tone.Gain;
   readonly output: Tone.Gain;
-  private filter: Tone.Filter;
-  private distortion: Tone.Distortion;
-  private delay: Tone.FeedbackDelay;
-  private reverb: Tone.Reverb;
-  private lastDecay = -1;
-  private decayTimer: ReturnType<typeof setTimeout> | null = null;
+  private parts: { plugin: MeloPlugin; inst: PluginInstance }[];
 
   constructor(effects: Effects, destination: Tone.InputNode) {
     this.input = new Tone.Gain(1);
     this.output = new Tone.Gain(1);
-    this.filter = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0.5 });
-    this.distortion = new Tone.Distortion({ distortion: 0, wet: 0, oversample: '2x' });
-    this.delay = new Tone.FeedbackDelay({ delayTime: '8n', feedback: 0.2, wet: 0 });
-    this.reverb = new Tone.Reverb({ decay: 1.5, wet: 0, preDelay: 0.01 });
-    this.input.chain(this.filter, this.distortion, this.delay, this.reverb, this.output);
+    this.parts = CORE_CHAIN.map((plugin) => ({ plugin, inst: plugin.create() }));
+    let prev: Tone.ToneAudioNode = this.input;
+    for (const { inst } of this.parts) {
+      prev.connect(inst.input);
+      prev = inst.output;
+    }
+    prev.connect(this.output);
     this.output.connect(destination);
-    this.apply(effects, true);
+    this.apply(effects);
   }
 
-  /** Resolves once the reverb impulse response is generated (needed before offline rendering). */
   ready(): Promise<void> {
-    return this.reverb.ready;
+    return Promise.all(this.parts.map(({ inst }) => inst.ready?.())).then(() => undefined);
   }
 
-  apply(effects: Effects, immediate = false): void {
-    for (const key of EFFECT_KEYS) {
-      for (const target of MACROS[key]) this.setParam(target.param, mapValue(target, effects[key]), immediate);
-    }
-  }
-
-  private setParam(path: string, value: number, immediate: boolean): void {
-    switch (path) {
-      case 'reverb.wet':
-        this.reverb.wet.rampTo(value, 0.05);
-        break;
-      case 'reverb.decay':
-        // Changing decay regenerates the impulse response, so debounce it during slider drags.
-        if (Math.abs(value - this.lastDecay) < 0.05) return;
-        this.lastDecay = value;
-        if (this.decayTimer) clearTimeout(this.decayTimer);
-        if (immediate) this.reverb.decay = value;
-        else this.decayTimer = setTimeout(() => (this.reverb.decay = value), 150);
-        break;
-      case 'delay.wet':
-        this.delay.wet.rampTo(value, 0.05);
-        break;
-      case 'delay.feedback':
-        this.delay.feedback.rampTo(value, 0.05);
-        break;
-      case 'distortion.wet':
-        this.distortion.wet.rampTo(value, 0.05);
-        break;
-      case 'distortion.distortion':
-        this.distortion.distortion = value;
-        break;
-      case 'filter.frequency':
-        this.filter.frequency.rampTo(value, 0.05);
-        break;
-      case 'filter.Q':
-        this.filter.Q.rampTo(value, 0.05);
-        break;
-      default:
-        console.warn(`Unknown macro target: ${path}`);
-    }
+  apply(effects: Effects): void {
+    const values = resolveEffectParams(effects);
+    for (const { plugin, inst } of this.parts) for (const p of plugin.params) inst.setParam(p.id, values[`${plugin.name}.${p.id}`]);
   }
 
   dispose(): void {
-    if (this.decayTimer) clearTimeout(this.decayTimer);
+    this.parts.forEach(({ inst }) => inst.dispose());
     this.input.dispose();
-    this.filter.dispose();
-    this.distortion.dispose();
-    this.delay.dispose();
-    this.reverb.dispose();
     this.output.dispose();
   }
-}
-
-export function effectsKey(e: Effects): string {
-  return EFFECT_KEYS.map((k) => e[k].toFixed(3)).join('|');
 }

@@ -1,6 +1,7 @@
 import type { Pattern } from './Pattern';
 import type { Track } from './Track';
 import type { Clip } from './Clip';
+import type { PluginSlot } from '../audio/plugins/types';
 
 export const PROJECT_VERSION = 1;
 
@@ -13,4 +14,5 @@ export interface Project {
   clips: Clip[];
   draft: Pattern; // the pattern being edited in Studio
   draftSourceId: string | null; // set when the draft edits an existing pattern
+  masterPlugins?: PluginSlot[]; // effects on the whole song, last in the chain
 }

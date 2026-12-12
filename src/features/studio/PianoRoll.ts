@@ -1,7 +1,7 @@
 import { h, svg, token } from '../../components/dom';
 import type { Note, Pattern } from '../../models';
 import { BEATS_PER_BAR, uid } from '../../models';
-import { isBlack } from './PianoKeyboard';
+import { isBlack, PianoKeyboard } from './PianoKeyboard';
 
 const GRID = 0.25; // beats (sixteenth)
 const EDGE_PX = 6; // grab zone for resizing a note
@@ -13,12 +13,16 @@ export interface PianoRollProps {
   getTool: () => 'draw' | 'erase';
   onPreview: (midi: number) => void; // plays a note while editing
   onCommit: () => void; // notes changed (save + notify)
+  onKeyDown: (midi: number) => void; // a piano key on the left was pressed
+  onKeyUp: (midi: number) => void;
 }
 
 export interface PianoRollHandle {
   el: HTMLElement;
   render(): void;
   setPlayhead(beat: number | null): void;
+  setCursor(beat: number | null): void; // where the next played note is written
+  setActive(notes: Set<number>): void; // light up piano keys
   scrollToNotes(): void;
 }
 
@@ -32,37 +36,25 @@ type Drag =
 export function PianoRoll(p: PianoRollProps): PianoRollHandle {
   const rowH = token('--roll-row-height');
   const beatW = token('--roll-beat-width');
-  const gutterW = token('--roll-gutter-width');
   const rows = p.high - p.low + 1;
   const height = rows * rowH;
   let lastDuration = 1;
 
-  const gutter = svg('svg', { class: 'roll__gutter', width: gutterW, height });
+  const keyboard = PianoKeyboard({ low: p.low, high: p.high, onDown: p.onKeyDown, onUp: p.onKeyUp });
   const grid = svg('svg', { class: 'roll__grid', height });
   const bgLayer = svg('g');
   const noteLayer = svg('g');
   const playhead = svg('line', { class: 'roll__playhead', y1: 0, y2: height, x1: 0, x2: 0, visibility: 'hidden' });
-  grid.append(bgLayer, noteLayer, playhead);
+  const cursor = svg('line', { class: 'roll__cursor', y1: 0, y2: height, x1: 0, x2: 0, visibility: 'hidden' });
+  grid.append(bgLayer, noteLayer, cursor, playhead);
 
-  const scroller = h('div', { class: 'roll__scroll', dir: 'ltr' }, h('div', { class: 'roll__gutter-wrap' }, gutter), h('div', { class: 'roll__grid-wrap' }, grid));
+  const scroller = h('div', { class: 'roll__scroll', dir: 'ltr' }, h('div', { class: 'roll__gutter-wrap' }, keyboard.el), h('div', { class: 'roll__grid-wrap' }, grid));
   const el = h('div', { class: 'roll' }, scroller);
 
   const yOf = (pitch: number) => (p.high - pitch) * rowH;
   const pitchAt = (y: number) => Math.max(p.low, Math.min(p.high, p.high - Math.floor(y / rowH)));
   const beatAt = (x: number) => Math.max(0, x / beatW);
   const snap = (b: number) => Math.floor(b / GRID) * GRID;
-
-  function drawGutter() {
-    gutter.replaceChildren();
-    for (let m = p.low; m <= p.high; m++) {
-      gutter.append(svg('rect', { x: 0, y: yOf(m), width: gutterW, height: rowH, class: isBlack(m) ? 'roll__gkey roll__gkey--black' : 'roll__gkey' }));
-      if (m % 12 === 0) {
-        const tx = svg('text', { x: gutterW - 6, y: yOf(m) + rowH - 4, 'text-anchor': 'end', class: 'roll__glabel' });
-        tx.textContent = `C${Math.floor(m / 12) - 1}`;
-        gutter.append(tx);
-      }
-    }
-  }
 
   function drawBackground(width: number, totalBeats: number) {
     bgLayer.replaceChildren();
@@ -220,7 +212,6 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
     }
   });
 
-  drawGutter();
   render();
 
   return {
@@ -235,10 +226,19 @@ export function PianoRoll(p: PianoRollProps): PianoRollHandle {
       playhead.setAttribute('x1', String(beat * beatW));
       playhead.setAttribute('x2', String(beat * beatW));
     },
+    setCursor(beat) {
+      cursor.setAttribute('visibility', beat === null ? 'hidden' : 'visible');
+      if (beat !== null) {
+        cursor.setAttribute('x1', String(beat * beatW));
+        cursor.setAttribute('x2', String(beat * beatW));
+      }
+    },
+    setActive: keyboard.setActive,
     scrollToNotes() {
       const notes = p.getPattern().notes;
       const center = notes.length ? notes.reduce((s, n) => s + n.pitch, 0) / notes.length : 66;
       scroller.scrollTop = Math.max(0, yOf(Math.round(center)) - scroller.clientHeight / 2);
+      scroller.scrollLeft = 0;
     },
   };
 }

@@ -15,7 +15,10 @@ src/
                Panel, MacroSlider, PresetCard, Toast, icons, dom helpers
   audio/       engine.ts (only module that plays sound), instruments.ts, effects.ts,
                export.ts (WAV + MIDI), presets.json (instruments + slider mappings)
-  detection/   basicPitch.ts (hum → notes), recorder.ts (microphone)
+    plugins/   types.ts (MeloPlugin), registry.ts, builtin.ts, chain.ts (PluginChain),
+               custom.ts (example of our own plugin), wam.ts (Web Audio Modules adapter, stub)
+  detection/   pitchTrack.ts (YIN single-voice tracker, used first), basicPitch.ts (detectNotes;
+               Basic Pitch model as fallback), recorder.ts (microphone)
   features/
     studio/    PianoKeyboard, PianoRoll, StudioPage
     arrange/   Track, Clip, ArrangePage
@@ -38,8 +41,10 @@ UI code never imports `tone`; it calls `audio/engine.ts` / `audio/export.ts` onl
 | Panel | Studio, Arrange, Settings | frame with a title and 16px padding |
 | MacroSlider | sound/effect panels | one slider with a plain word on each side; moves several settings at once |
 | PresetCard | sound picker | name + icon; hover plays a short sample |
-| PianoKeyboard | Studio | SVG keys; active note turns accent color |
-| PianoRoll | Studio | notes as rectangles: draw, move, stretch, erase |
+| PianoKeyboard | inside PianoRoll | vertical SVG keys, one per grid row; click to play; active note turns accent color |
+| PianoRoll | Studio | notes as rectangles: draw, move, stretch, erase; dashed line = where played notes are written |
+| AdvancedPanel | under every effect | closed by default; real settings with technical names, one-line hint each, reset |
+| PluginSlots | Studio, row settings, song settings | list of extra effects: add, turn off, remove, one simple slider + Advanced |
 | ClipView | Arrange + library | name, row color, tiny note preview, slide/effect marks |
 | TrackView | Arrange | row header (name, mute) + lane with clips |
 | Toast | everywhere | short message like "Clip saved" |
@@ -78,3 +83,44 @@ Clip {
 }
 ```
 Repeats (×2, ×4) are separate clips with the same `patternId`: notes are shared, slide and effects are per repeat.
+
+## Plugins (effects and, later, instruments)
+
+### Signal flow — which audio a plugin works on
+```
+instrument (preset of the clip)
+  -> core effects: Tone -> Grit -> Echo -> Space      (the 4 simple sliders; clip's own or the row's)
+  -> row slots      track.plugins   (Studio: draft.plugins)   = everything on that row
+  -> song slots     project.masterPlugins                      = the whole song
+  -> speakers / WAV export
+```
+The core effects are built-in plugins too (`audio/plugins/builtin.ts`: SPACE, ECHO, GRIT, TONE).
+The simple sliders move several of their settings at once (mapping in `presets.json` -> `macros`);
+"Advanced" values are stored in `Effects.advanced` (`"space.decay"` etc.) and override the sliders.
+
+### Interface (`audio/plugins/types.ts`)
+```ts
+MeloPlugin {
+  id, kind: 'effect' | 'instrument', source: 'builtin' | 'custom' | 'wam',
+  name,        // locale key plugin.<name>
+  techName,    // real name shown in Advanced (e.g. "Compressor")
+  params: PluginParam[],      // id, name, min, max, default, unit, curve
+  simple?: { param, low, high },  // the one slider shown without Advanced
+  create(): PluginInstance    // { input, output, setParam(id, v), ready?(), dispose() }
+}
+PluginSlot { id, pluginId, params /* only changed values */, bypass? }   // saved in the project
+```
+`create()` runs in whatever audio context is current, so the same plugin works live and in WAV export.
+It must be synchronous; a plugin that loads slowly returns a pass-through at once and connects later.
+
+### Writing our own plugin
+1. Copy `audio/plugins/custom.ts`, give it a unique `id` (`custom.<name>`), params and `create()`.
+2. Add `plugin.<name>` and `param.<name>.<paramId>` texts to `locales/en.json` and `locales/fa.json`.
+3. Register it in `main.ts` with `registerPlugin(...)`. It now appears in every "Add effect" menu.
+
+### Web Audio Modules (WAM 2.0) — planned
+`audio/plugins/wam.ts` is the adapter: it will load a WAM from a URL, wrap its `audioNode`
+into a `PluginInstance`, read its parameter list into `params`, and `registerPlugin()` it.
+Not implemented yet (steps are in the file's TODO). WAMs cannot load inside the Claude artifact
+viewer (it blocks code from other sites); they need the self-hosted app.
+VST/AU plugins cannot run in a browser at all.

@@ -13,6 +13,7 @@ import { BEATS_PER_BAR, defaultEffects, uid, type Clip, type SlideMode, type Tra
 import { effectSliders } from '../studio/StudioPage';
 import { ClipView } from './Clip';
 import { TrackView, TRACK_COLORS, trackName } from './Track';
+import { PluginSlots } from '../../components/PluginSlots';
 
 const MIN_BARS = 16;
 const MAX_ROWS = 4;
@@ -255,8 +256,12 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     canvasHost.scrollTop = scroll.top;
   }
 
+  let lastSelected: string | null = null;
   function renderSettings() {
     const sel = store.ui.selection;
+    const key = sel ? `${sel.type}:${sel.id}` : null;
+    if (key && key !== lastSelected) requestAnimationFrame(() => settingsHost.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+    lastSelected = key;
     if (sel?.type === 'clip') {
       const clip = selectedClip();
       if (clip) return settingsHost.replaceChildren(clipSettings(clip));
@@ -265,7 +270,14 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       const index = project().tracks.findIndex((tr) => tr.id === sel.id);
       if (index >= 0) return settingsHost.replaceChildren(rowSettings(index));
     }
-    settingsHost.replaceChildren();
+    // Nothing selected: explain how to reach clip settings, and show the whole-song effects.
+    const p = project();
+    settingsHost.replaceChildren(
+      Panel(t('arrange.songSettings'), [
+        h('p', { class: 'hint' }, t('arrange.selectHint')),
+        PluginSlots((p.masterPlugins ??= []), (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'plugins.titleSong'),
+      ], { class: 'panel--settings' }),
+    );
   }
 
   function clipSettings(clip: Clip): HTMLElement {
@@ -335,6 +347,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           { class: 'settings-cols' },
           h('div', { class: 'stack' }, h('label', { class: 'label' }, t('arrange.rowName')), nameInput),
           h('div', { class: 'stack' }, ...effectSliders(track.effects, () => store.update(() => undefined, 'sound'))),
+          PluginSlots((track.plugins ??= []), (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'plugins.titleRow'),
         ),
       ],
       {
