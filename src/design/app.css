@@ -2614,3 +2614,81 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
     display: none;
   }
 }
+.shaper__synth {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shaper__subtitle {
+  font-size: 11px;
+  font-weight: var(--fw-bold);
+  color: var(--color-text-muted);
+}
+
+/* ---------- volume right on the canvas (round 13): row header slider, gain line on each clip ---------- */
+.track__header {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 2px;
+}
+.track__vol {
+  flex: 1 0 100%;
+  order: 10;
+  height: 12px;
+  margin: 0 4px 0 12px;
+  accent-color: var(--clip-color);
+  cursor: ew-resize;
+}
+.clip__gain {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9px;
+  margin-top: -4px;
+  cursor: ns-resize;
+  z-index: 3;
+  touch-action: none;
+}
+.clip__gain::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 4px;
+  border-top: 1px dashed color-mix(in srgb, var(--color-text) 25%, transparent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.clip:hover .clip__gain::before,
+.clip.is-selected .clip__gain::before,
+.clip__gain.is-changed::before,
+.clip__gain.is-dragging::before {
+  opacity: 1;
+}
+.clip__gain.is-changed::before {
+  border-top: 1px solid color-mix(in srgb, var(--color-text) 55%, transparent);
+}
+.clip__gain-label {
+  position: absolute;
+  right: 4px;
+  top: -12px;
+  font-size: 9px;
+  line-height: 11px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  pointer-events: none;
+  opacity: 0;
+}
+.clip__gain.is-dragging .clip__gain-label,
+.clip__gain:hover .clip__gain-label,
+.clip__gain.is-changed .clip__gain-label {
+  opacity: 1;
+}
+.clip--library .clip__gain {
+  display: none;
+}
+.clip:not(.clip--library) {
+  position: relative;
+}

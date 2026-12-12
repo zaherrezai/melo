@@ -5,7 +5,7 @@ import { t, type TextKey } from '../i18n';
 import { EFFECT_KEYS, type EffectKey, type Effects } from '../models';
 import { ECHO, GRIT, SPACE, TONE } from '../audio/plugins/builtin';
 import { resolveEffectParams } from '../audio/effects';
-import { fromUnit, toUnit, type MeloPlugin } from '../audio/plugins/types';
+import { fromUnit, toUnit, type MeloPlugin, type PluginParam } from '../audio/plugins/types';
 
 const PLUGIN: Record<EffectKey, MeloPlugin> = { tone: TONE, grit: GRIT, echo: ECHO, space: SPACE };
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -66,4 +66,52 @@ export function EffectColumns(effects: Effects, onChange: (live: boolean) => voi
     return col;
   });
   return h('div', { class: 'fxcols' }, cols);
+}
+
+export interface ParamColumn {
+  key: string; // used for the remembered "More" state and the locale name synth.<key>
+  params: PluginParam[]; // first = the column's main slider, the rest open with "More"
+}
+
+const fmt = (p: PluginParam, v: number) =>
+  p.unit === 'cents' ? `${Math.round(v)} ct`
+  : p.unit === 'oct' ? (Math.round(v) === 0 ? t('synth.off') : `${v > 0 ? '+' : ''}${Math.round(v)} oct`)
+  : p.unit === '%' && p.min < 0 ? `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`
+  : p.step === 1 && !p.unit ? String(Math.round(v))
+  : format(v, p.unit);
+
+const SHORT: Record<string, string> = { unisonDetune: 'Detune', spread: 'Spread', layerMix: 'Mix', filterEnvTime: 'Time' };
+
+/** Upright columns for any settings (the sound's own "Synth" settings use this). */
+export function ParamColumns(cols: ParamColumn[], get: (id: string) => number, set: (id: string, v: number | undefined) => void, onChange: (live: boolean) => void): HTMLElement {
+  const el = cols
+    .filter((c) => c.params.length)
+    .map((c) => {
+      const sliders = c.params.map((param, i) =>
+        VSlider({
+          label: i === 0 ? t(`synth.${c.key}` as TextKey) : (SHORT[param.id] ?? param.name),
+          size: i === 0 ? 'main' : 'mini',
+          title: `${param.name} — ${t(`synth.${param.id}.hint` as TextKey)}`,
+          value: toUnit(param, get(param.id)),
+          text: fmt(param, get(param.id)),
+          onInput: (u) => {
+            const v = fromUnit(param, u);
+            set(param.id, v);
+            onChange(true);
+            return fmt(param, v);
+          },
+          onChange: () => onChange(false),
+          onReset: () => {
+            set(param.id, undefined);
+            return { value: toUnit(param, get(param.id)), text: fmt(param, get(param.id)) };
+          },
+        }),
+      );
+      const mini = h('div', { class: 'mini-sliders' }, sliders.slice(1).map((s) => s.el));
+      const col = h('div', { class: 'fxcol' });
+      col.append(h('div', { class: 'fxcol__word' }, t(`synth.${c.key}.word` as TextKey)), h('div', { class: 'fxcol__body' }, sliders[0].el, sliders.length > 1 ? mini : null));
+      if (sliders.length > 1) col.append(MoreToggle(`synth.${c.key}`, mini, col, { more: t('more.more'), less: t('more.less') }));
+      return col;
+    });
+  return h('div', { class: 'fxcols' }, el);
 }

@@ -302,3 +302,7 @@ VST/AU plugins cannot run in a browser at all.
 ## Sound Studio layout (user design SoundStudio-SideBySide.html, Dec 12 2026)
 - SoundShaper = pad cards (PaletteControls: XYPad + "50 · 50" readout + "More" mini upright sliders = SoundPalette.fine overrides: attack/decay/sustain/release, brightDb/smoothHz/buzz, vibratoHz/vibratoDepth; untouched = auto, double-click = back to auto) + EffectColumns (Tone, Grit, Echo, Space as upright level sliders; "More" opens the plugin params beside it, stored in effects.advanced). VSlider/MoreToggle in components/VSlider.ts (open state remembered). Drum lanes hide Shape "More" (not applied to drums).
 - Not built from that design yet: Width, Filter (envelope sweep) and Glide columns; Colour harmonics/noise/metal/FM and Movement pulse.
+
+## Round 13 (Dec 12 2026)
+- Synth settings (SOUND_PARAMS unison 1-16, unisonDetune 0-50 ct, spread, octave -2..+2, layerMix, glide 0-2 s, filterEnv ±100%, filterEnvTime): instruments.ts. Unison and the octave layer are extra triggered voices (frequencies), so they work on samples too; spread = lazy stereo Chorus after volume; filterEnv sweeps the shared tone filter per note; glide = one lazy mono voice with portamento (synth/fm/mono kinds only). synthParamsFor(sound) says which apply. Studio shows them as a "Synth" row of upright columns (ParamColumns in EffectColumns.ts).
+- Row volume = slider in the row header (Track.ts onVolume); clip volume = draggable gain line on the clip (attachClipGain in Clip.ts, double-click = 0 dB). Both were removed from the settings panels below.

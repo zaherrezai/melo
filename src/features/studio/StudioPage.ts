@@ -6,7 +6,7 @@ import { PitchGroup } from '../../components/PitchGroup';
 import { toast } from '../../components/Toast';
 import { t, type TextKey } from '../../i18n';
 import { engine, type Audition } from '../../audio/engine';
-import { isDrumSound, getSound, listSounds, soundParamsFor, soundParamValue, SOUND_CATEGORIES, type SoundCategory } from '../../audio/instruments';
+import { isDrumSound, getSound, listSounds, soundParamsFor, soundParamValue, synthParamsFor, SOUND_CATEGORIES, type SoundCategory } from '../../audio/instruments';
 import { isPresetActive, presetsFor } from '../../audio/soundPresets';
 import { onPacksChanged } from '../../audio/packs';
 import { categoryName, soundName, soundPresetName } from '../../i18n/names';
@@ -1250,6 +1250,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         effects: laneFx ?? d.effects,
         plugins: laneFx ? undefined : d.plugins,
         drums: !!laneFx,
+        synth: laneFx ? undefined : synthSection(),
         onChange: (structural) => store.update(() => undefined, structural ? 'project' : 'sound'),
         top: [
           drumLane ? h('p', { class: 'shaper__target' }, t('drums.shaping', { drum: t(`drum.${drumLane.id}` as TextKey) })) : null,
@@ -1264,6 +1265,29 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         hint: t('effects.hint', { add: t('plugins.add') }),
       }),
     );
+  }
+
+  /** The sound's "Synth" settings (unison, octave layer, glide, filter sweep) as upright columns. */
+  function synthSection() {
+    const sound = getSound(draft().presetId);
+    const avail = synthParamsFor(sound);
+    const pick = (...ids: string[]) => ids.map((id) => avail.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p);
+    return {
+      cols: [
+        { key: 'width', params: pick('unison', 'unisonDetune', 'spread') },
+        { key: 'layers', params: pick('octave', 'layerMix') },
+        { key: 'filter', params: pick('filterEnv', 'filterEnvTime') },
+        { key: 'glide', params: pick('glide') },
+      ],
+      get: (id: string) => soundParamValue(sound, draft().soundParams, id),
+      set: (id: string, v: number | undefined) => {
+        const sp = (draft().soundParams ??= {});
+        if (v === undefined) delete sp[id];
+        else sp[id] = v;
+        if (!Object.keys(sp).length) delete draft().soundParams;
+      },
+      onChange: () => store.update(() => undefined, 'sound'),
+    };
   }
 
   function renderCursor() {

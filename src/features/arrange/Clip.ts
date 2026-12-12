@@ -74,3 +74,55 @@ export function ClipView(p: ClipViewProps): HTMLElement {
     notePreview(p.pattern, bars),
   );
 }
+
+const GAIN_MIN = -24;
+const GAIN_MAX = 6;
+const gainTop = (db: number) => 36 + ((GAIN_MAX - db) / (GAIN_MAX - GAIN_MIN)) * 58; // % from the top (below the name)
+const dbText = (db: number) => (db === 0 ? '0 dB' : `${db > 0 ? '+' : '−'}${Math.abs(db)} dB`);
+
+/**
+ * Clip volume right on the clip: a thin line you drag up (louder) or down (quieter), like a gain
+ * line in a DAW. Double-click puts it back to 0 dB. onDone saves (one undo step).
+ */
+export function attachClipGain(view: HTMLElement, clip: ClipModel, onDone: () => void): void {
+  const label = h('span', { class: 'clip__gain-label' });
+  const line = h('div', { class: 'clip__gain', title: `${t('arrange.clipVolume')}: ${dbText(clip.volume ?? 0)}` }, label);
+  const paint = (db: number) => {
+    line.style.top = `${gainTop(db)}%`;
+    label.textContent = dbText(db);
+    line.classList.toggle('is-changed', db !== 0);
+  };
+  paint(clip.volume ?? 0);
+  line.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    line.setPointerCapture(e.pointerId);
+    line.classList.add('is-dragging');
+    const startY = e.clientY;
+    const start = clip.volume ?? 0;
+    const h0 = view.getBoundingClientRect().height * 0.58;
+    const move = (ev: PointerEvent) => {
+      const db = Math.round(Math.min(GAIN_MAX, Math.max(GAIN_MIN, start - ((ev.clientY - startY) / h0) * (GAIN_MAX - GAIN_MIN))));
+      clip.volume = db || undefined;
+      paint(db);
+    };
+    const up = () => {
+      line.removeEventListener('pointermove', move);
+      line.classList.remove('is-dragging');
+      if ((clip.volume ?? 0) !== start) onDone();
+    };
+    line.addEventListener('pointermove', move);
+    line.addEventListener('pointerup', up, { once: true });
+    line.addEventListener('pointercancel', up, { once: true });
+  });
+  line.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    if (clip.volume) {
+      clip.volume = undefined;
+      paint(0);
+      onDone();
+    }
+  });
+  line.addEventListener('click', (e) => e.stopPropagation());
+  view.append(line);
+}

@@ -16,7 +16,7 @@ import { RegionLane, DRAG_REGION, findRegion, regionName, regionLabel, brushName
 import { SoundShaper } from '../../components/SoundShaper';
 import { IconButton } from '../../components/IconButton';
 import { icon as iconSvg } from '../../components/icons';
-import { ClipView } from './Clip';
+import { attachClipGain, ClipView } from './Clip';
 import { TrackView, TRACK_COLORS, trackName } from './Track';
 import { PluginSlots, DRAG_PLUGIN, addPluginSlot } from '../../components/PluginSlots';
 import { getPlugin, listPlugins } from '../../audio/plugins/registry';
@@ -788,6 +788,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           const pattern = project().patterns.find((p) => p.id === clip.patternId);
           if (!pattern) return null;
           const view = ClipView({ name: pattern.name, color, pattern, clip, selected: picked.has(clip.id) });
+          attachClipGain(view, clip, () => store.update(() => undefined));
           view.addEventListener('pointerdown', (e) => {
             // A click on the clip that is already the only one picked opens its menu.
             const wasOnlyPick = picked.size === 1 && picked.has(clip.id);
@@ -837,6 +838,10 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           onToggleMute: () => store.update(() => (track.muted = !track.muted)),
           onToggleSolo: () => store.update(() => (track.solo = !track.solo)),
           silent: !trackPlays(track, project().tracks.some((tr) => tr.solo)),
+          onVolume: (db, live) => {
+            track.volume = db || undefined;
+            store.update(() => undefined, live ? 'sound' : 'project');
+          },
         });
       acceptEffect(views[0], () => (track.plugins ??= []), trackName(track, index), () => store.setUi({ selection: { type: 'track', id: track.id } }));
       // Dropped on an empty part of the row: the whole row gets it.
@@ -1029,18 +1034,6 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
       }),
     );
     const fx = clip.effects ? [SoundShaper({ effects: clip.effects, onChange: soundChanged })] : [];
-    const volume = MacroSlider({
-      label: t('arrange.clipVolume'),
-      low: t('volume.quiet'),
-      high: t('volume.loud'),
-      value: clip.volume ?? 0,
-      min: -24,
-      max: 6,
-      step: 1,
-      showValue: true,
-      onInput: (v) => (clip.volume = v),
-      onChange: () => store.update(() => undefined),
-    });
     return Panel(
       t('arrange.clipSettings', { name: patternName(clip.patternId) }),
       [
@@ -1049,7 +1042,6 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           { class: 'settings-cols' },
           // Drum clips cannot slide (hits have no pitch to glide between).
           isDrumSound(project().patterns.find((p) => p.id === clip.patternId)?.presetId ?? '') ? null : h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.slide')), slideRow, slideLength),
-          h('div', { class: 'stack' }, volume),
         ),
         h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.effectsForClip')), fxToggle, ...fx),
         PluginSlots((clip.plugins ??= []), (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'plugins.titleClip'),
@@ -1074,24 +1066,6 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           'div',
           { class: 'settings-cols' },
           h('div', { class: 'stack' }, h('label', { class: 'label' }, t('arrange.rowName')), nameInput),
-          h(
-            'div',
-            { class: 'stack' },
-            MacroSlider({
-              label: t('arrange.rowVolume'),
-              low: t('volume.quiet'),
-              high: t('volume.loud'),
-              value: track.volume ?? 0,
-              min: -30,
-              max: 6,
-              step: 1,
-              showValue: true,
-              onInput: (v) => {
-                track.volume = v;
-                store.update(() => undefined, 'sound');
-              },
-            }),
-          ),
         ),
         SoundShaper({
           effects: track.effects,

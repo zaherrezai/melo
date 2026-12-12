@@ -139,7 +139,27 @@ export const SOUND_PARAMS: PluginParam[] = [
   { id: 'brightness', name: 'Low-pass cutoff', min: 200, max: 18000, default: 18000, unit: 'Hz', curve: 'exp' },
   { id: 'detune', name: 'Detune', min: -50, max: 50, default: 0, unit: 'cents' },
   { id: 'volume', name: 'Volume', min: -24, max: 6, default: 0, unit: 'dB' },
+  // "Synth" settings (round 13): work on top of any melodic sound
+  { id: 'unison', name: 'Unison voices', min: 1, max: 16, default: 1, step: 1 },
+  { id: 'unisonDetune', name: 'Unison detune', min: 0, max: 50, default: 12, unit: 'cents' },
+  { id: 'spread', name: 'Stereo spread', min: 0, max: 1, default: 0, unit: '%' },
+  { id: 'octave', name: 'Octave layer', min: -2, max: 2, default: 0, step: 1, unit: 'oct' },
+  { id: 'layerMix', name: 'Layer mix', min: 0, max: 1, default: 0.6, unit: '%' },
+  { id: 'glide', name: 'Glide', min: 0, max: 2, default: 0, unit: 's' },
+  { id: 'filterEnv', name: 'Filter envelope', min: -1, max: 1, default: 0, unit: '%' },
+  { id: 'filterEnvTime', name: 'Filter envelope time', min: 0.03, max: 4, default: 0.4, unit: 's', curve: 'exp' },
 ];
+
+/** The "Synth" settings and which kinds of sound have them. */
+export const SYNTH_PARAM_IDS = ['unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'glide', 'filterEnv', 'filterEnvTime'] as const;
+export function synthParamsFor(sound: SoundDef): PluginParam[] {
+  const ids: string[] =
+    sound.kind === 'drums' || sound.kind === 'fx' ? []
+    : sound.kind === 'pluck' ? ['spread', 'filterEnv', 'filterEnvTime']
+    : sound.kind === 'sampler' || sound.kind === 'membrane' ? ['unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'filterEnv', 'filterEnvTime']
+    : [...SYNTH_PARAM_IDS];
+  return SOUND_PARAMS.filter((p) => ids.includes(p.id));
+}
 
 /** Which Advanced settings a kind of sound supports. */
 export function soundParamsFor(sound: SoundDef): PluginParam[] {
@@ -302,10 +322,59 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     glideVoice.triggerRelease(time + durationSec);
   };
 
+  // ---- "Synth" settings: stereo spread, filter envelope (any melodic sound), unison / octave layer / glide ----
+  const guarded = <T,>(make: () => T): T => {
+    const prev = Tone.getContext();
+    if (prev !== ctx) Tone.setContext(ctx);
+    try {
+      return make();
+    } finally {
+      if (prev !== ctx) Tone.setContext(prev);
+    }
+  };
+  let chorus: Tone.Chorus | null = null; // made only once Stereo spread is used
+  const applySpread = () => {
+    const sp = value('spread');
+    if (!chorus && sp > 0.001) {
+      chorus = guarded(() => new Tone.Chorus({ frequency: 0.6, delayTime: 4, depth: 0.4, spread: 180, wet: 0 }).start());
+      volume.disconnect();
+      volume.chain(chorus, destination);
+    }
+    chorus?.wet.rampTo(Math.min(1, sp), 0.05);
+  };
+  /** Filter envelope: + starts bright and closes (pluck, wah), − starts dark and opens (swell). */
+  const filterEnv = (t: number) => {
+    const amt = value('filterEnv');
+    if (Math.abs(amt) < 0.01) return;
+    const base = value('brightness');
+    const lo = Math.max(150, base * Math.pow(2, -6 * Math.abs(amt)));
+    const [from, to] = amt > 0 ? [base, lo] : [lo, base];
+    tone.frequency.cancelScheduledValues(t);
+    tone.frequency.setValueAtTime(from, t);
+    tone.frequency.exponentialRampToValueAtTime(to, t + value('filterEnvTime'));
+  };
+  /** Unison copies (spread over ±detune cents) plus one octave layer: [frequency, velocity] pairs. */
+  const layerVoices = (m: number, vel: number): [number, number][] => {
+    const base = midiToHz(m);
+    const n = Math.max(1, Math.min(16, Math.round(value('unison'))));
+    const det = value('unisonDetune');
+    const g = 1 / Math.sqrt(n);
+    const out: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const c = n === 1 ? 0 : (i / (n - 1) - 0.5) * 2 * det;
+      out.push([base * Math.pow(2, c / 1200), vel * g]);
+    }
+    const oct = Math.round(value('octave'));
+    const mix = value('layerMix');
+    if (oct !== 0 && mix > 0.001) out.push([base * Math.pow(2, oct), vel * mix]);
+    return out;
+  };
+
   let applySource: (v: (id: string) => number) => void = () => undefined;
   const apply = () => {
     applyCommon();
     applySource(value);
+    applySpread();
   };
   const setParams = (u: Record<string, number> | undefined) => {
     user = u;
@@ -317,6 +386,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
   };
   const disposeCommon = () => {
     glideVoice.dispose();
+    chorus?.dispose();
     disposeChain();
   };
 
@@ -344,10 +414,12 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     return {
       trigger: (m, d, t) => {
         const [v, at] = voice(t);
+        filterEnv(at);
         v.triggerAttackRelease(midiToHz(m), d, at);
       },
       attack: (m, t) => {
         const [v, at] = voice(t);
+        filterEnv(at);
         active.set(m, v);
         v.triggerAttack(midiToHz(m), at);
       },
@@ -384,33 +456,74 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     else if (sound.kind === 'mono') synth = new Tone.PolySynth(Tone.MonoSynth, sound.options as Partial<Tone.MonoSynthOptions>);
     else if (sound.kind === 'membrane') synth = new Tone.PolySynth(Tone.MembraneSynth, sound.options as Partial<Tone.MembraneSynthOptions>);
     else synth = new Tone.PolySynth(Tone.Synth, sound.options as Partial<Tone.SynthOptions>);
-    synth.maxPolyphony = 24;
+    synth.maxPolyphony = 48; // unison copies need room
     synth.connect(tone);
     if (sound.kind !== 'sampler') {
-      applySource = (v) =>
-        synth.set({
+      applySource = (v) => {
+        const opts = {
           detune: v('detune'),
           envelope: { attack: v('attack'), decay: v('decay'), sustain: v('sustain'), release: v('release') },
-        } as Partial<Tone.SynthOptions>);
+        } as Partial<Tone.SynthOptions>;
+        synth.set(opts);
+        if (mono) {
+          mono.set(opts as never);
+          mono.portamento = v('glide');
+        }
+      };
     }
     poly = synth;
   }
+  // Glide: one voice that slides from note to note (synth sounds only), made when Glide is above 0
+  const canGlide = sound.kind === 'synth' || sound.kind === 'fm' || sound.kind === 'mono';
+  let mono: Tone.Synth | Tone.FMSynth | Tone.MonoSynth | null = null;
+  const gliding = () => canGlide && value('glide') > 0.001;
+  const monoVoice = () => {
+    if (!mono) {
+      mono = guarded(() =>
+        sound.kind === 'fm' ? new Tone.FMSynth(sound.options as Partial<Tone.FMSynthOptions>)
+        : sound.kind === 'mono' ? new Tone.MonoSynth(sound.options as Partial<Tone.MonoSynthOptions>)
+        : new Tone.Synth(sound.options as Partial<Tone.SynthOptions>),
+      );
+      mono.connect(tone);
+      applySource(value);
+    }
+    mono.portamento = value('glide');
+    return mono;
+  };
+  const held = new Map<number, number[]>(); // key -> frequencies started for it
   apply();
 
   return {
     fallback: sound.kind === 'sampler' && !samples,
-    trigger: (m, d, t, vel) => poly.triggerAttackRelease(midiToHz(m), d, t, vel),
-    attack: (m, t, vel) => poly.triggerAttack(midiToHz(m), t, vel),
-    release: (m, t) => poly.triggerRelease(midiToHz(m), t),
+    trigger: (m, d, t, vel) => {
+      filterEnv(t);
+      if (gliding()) return monoVoice().triggerAttackRelease(midiToHz(m), d, t, vel);
+      for (const [f, v] of layerVoices(m, vel)) poly.triggerAttackRelease(f, d, t, v);
+    },
+    attack: (m, t, vel) => {
+      filterEnv(t);
+      if (gliding()) return void monoVoice().triggerAttack(midiToHz(m), t, vel);
+      const voices = layerVoices(m, vel);
+      held.set(m, voices.map(([f]) => f));
+      for (const [f, v] of voices) poly.triggerAttack(f, t, v);
+    },
+    release: (m, t) => {
+      if (mono && gliding()) mono.triggerRelease(t);
+      for (const f of held.get(m) ?? [midiToHz(m)]) poly.triggerRelease(f, t);
+      held.delete(m);
+    },
     glide,
     setParams,
     setPalette,
     releaseAll: () => {
       poly.releaseAll();
+      mono?.triggerRelease();
+      held.clear();
       glideVoice.triggerRelease();
     },
     dispose: () => {
       poly.dispose();
+      mono?.dispose();
       disposeCommon();
     },
   };

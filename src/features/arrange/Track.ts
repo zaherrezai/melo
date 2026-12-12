@@ -29,6 +29,8 @@ export interface TrackViewProps {
   onToggleMute: () => void;
   onToggleSolo: () => void;
   silent: boolean; // muted, or another row is solo
+  /** Row volume in dB; live = while dragging. */
+  onVolume: (db: number, live: boolean) => void;
 }
 
 /** One horizontal row: name, mute button and its clips. Returns the header and the lane (both grid items). */
@@ -61,6 +63,27 @@ export function TrackView(p: TrackViewProps): HTMLElement[] {
       },
     }),
   );
+  // Row volume right in the row header (no need to open the row settings)
+  const db = p.track.volume ?? 0;
+  const text = (v: number) => `${t('arrange.rowVolume')}: ${v > 0 ? '+' : ''}${v} dB`;
+  const vol = h('input', { type: 'range', class: 'track__vol', min: -30, max: 6, step: 1, value: String(db), title: text(db), 'aria-label': t('arrange.rowVolume') }) as HTMLInputElement;
+  const fill = () => vol.style.setProperty('--fill', `${((Number(vol.value) + 30) / 36) * 100}%`);
+  fill();
+  vol.addEventListener('click', (e) => e.stopPropagation());
+  vol.addEventListener('pointerdown', (e) => e.stopPropagation());
+  vol.addEventListener('input', () => {
+    vol.title = text(Number(vol.value));
+    fill();
+    p.onVolume(Number(vol.value), true);
+  });
+  vol.addEventListener('change', () => p.onVolume(Number(vol.value), false));
+  vol.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    vol.value = '0';
+    fill();
+    p.onVolume(0, false);
+  });
+  header.append(vol);
   const lane = h('div', { class: `track__lane${p.silent ? ' is-muted' : ''}`, 'data-track': p.track.id, style: `grid-template-columns: repeat(${p.bars}, var(--arrange-bar-width));` }, p.clips);
   return [header, lane];
 }
