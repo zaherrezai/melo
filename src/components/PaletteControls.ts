@@ -1,5 +1,4 @@
 import { h } from './dom';
-import { Button } from './Button';
 import { XYPad } from './XYPad';
 import { MoreToggle, VSlider } from './VSlider';
 import { format } from './AdvancedPanel';
@@ -16,6 +15,20 @@ const say = (key: string) => t(key as TextKey);
  * onChange(live): live = while dragging (no undo step / no redraw needed).
  */
 export function PaletteControls(effects: Effects, onChange: (live: boolean) => void, extra: HTMLElement[] = [], drums = false): HTMLElement {
+  const parts = paletteParts(effects, onChange, { drums });
+  return h('div', { class: 'palette' }, h('div', { class: 'palette__pads' }, parts.pads), parts.desc, h('div', { class: 'button-row' }, ...extra, parts.reset));
+}
+
+/**
+ * The palette's pieces, so a panel can place them itself: the three pad cards, the sentence and "Back to the middle".
+ * shapeMore: for drums, the Shape card's "More" holds these sliders (the drum's own length…) instead of attack/decay.
+ */
+export function paletteParts(
+  effects: Effects,
+  onChange: (live: boolean) => void,
+  opts: { drums?: boolean; shapeMore?: HTMLElement[] } = {},
+): { pads: HTMLElement[]; desc: HTMLElement; reset: HTMLElement } {
+  const drums = !!opts.drums;
   const current = (): SoundPalette => effects.palette ?? centerPalette();
   const desc = h('p', { class: 'palette__desc' });
   const renderDesc = () => (desc.textContent = describePalette(effects.palette, say));
@@ -91,8 +104,9 @@ export function PaletteControls(effects: Effects, onChange: (live: boolean) => v
       mini.append(slider.el);
     }
     const card = h('div', { class: 'pcard' });
-    const noFine = drums && id === 'shape';
-    card.append(pad.el, read, ...(noFine ? [] : [mini, MoreToggle(`pad.${id}`, mini, card, { more: t('more.more'), less: t('more.less') })]));
+    if (drums && id === 'shape') mini.replaceChildren(...(opts.shapeMore ?? []));
+    const hasMore = mini.childElementCount > 0;
+    card.append(pad.el, read, ...(hasMore ? [mini, MoreToggle(`pad.${id}${drums ? '.drum' : ''}`, mini, card, { more: t('more.more'), less: t('more.less') })] : []));
     return { el: card, set: (v: { x: number; y: number }) => (pad.set(v), paintRead()) };
   });
 
@@ -105,16 +119,6 @@ export function PaletteControls(effects: Effects, onChange: (live: boolean) => v
   }
 
   renderDesc();
-  return h(
-    'div',
-    { class: 'palette' },
-    h('div', { class: 'palette__pads' }, pads.map((p) => p.el)),
-    desc,
-    h(
-      'div',
-      { class: 'button-row' },
-      ...extra,
-      Button({ label: t('palette.reset'), icon: 'undo', variant: 'subtle', onClick: () => apply(centerPalette()) }),
-    ),
-  );
+  const reset = h('button', { type: 'button', class: 'chip chip--small chip--tool', onClick: () => apply(centerPalette()) }, t('palette.reset'));
+  return { pads: pads.map((p) => p.el), desc, reset };
 }

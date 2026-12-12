@@ -139,6 +139,8 @@ export const SOUND_PARAMS: PluginParam[] = [
   { id: 'brightness', name: 'Low-pass cutoff', min: 200, max: 18000, default: 18000, unit: 'Hz', curve: 'exp' },
   { id: 'detune', name: 'Detune', min: -50, max: 50, default: 0, unit: 'cents' },
   { id: 'volume', name: 'Volume', min: -24, max: 6, default: 0, unit: 'dB' },
+  // "Deeper": moves every note of the sound (semitones); -12 = one step lower
+  { id: 'shift', name: 'Transpose (semitones)', min: -24, max: 12, default: 0, step: 1, unit: 'st' },
   // "Synth" settings (round 13): work on top of any melodic sound
   { id: 'unison', name: 'Unison voices', min: 1, max: 16, default: 1, step: 1 },
   { id: 'unisonDetune', name: 'Unison detune', min: 0, max: 50, default: 12, unit: 'cents' },
@@ -157,13 +159,13 @@ export const SOUND_PARAMS: PluginParam[] = [
 ];
 
 /** The "Synth" settings and which kinds of sound have them. */
-export const SYNTH_PARAM_IDS = ['unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'glide', 'filterEnv', 'filterEnvTime', 'subLevel', 'subOctave', 'punch', 'drive', 'lowBoost'] as const;
+export const SYNTH_PARAM_IDS = ['shift', 'unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'glide', 'filterEnv', 'filterEnvTime', 'subLevel', 'subOctave', 'punch', 'drive', 'lowBoost'] as const;
 const BASS_IDS = ['subLevel', 'subOctave', 'punch', 'drive', 'lowBoost'];
 export function synthParamsFor(sound: SoundDef): PluginParam[] {
   const ids: string[] =
     sound.kind === 'drums' || sound.kind === 'fx' ? []
-    : sound.kind === 'pluck' ? ['spread', 'filterEnv', 'filterEnvTime', 'drive', 'lowBoost']
-    : sound.kind === 'sampler' || sound.kind === 'membrane' ? ['unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'filterEnv', 'filterEnvTime', ...BASS_IDS]
+    : sound.kind === 'pluck' ? ['shift', 'spread', 'filterEnv', 'filterEnvTime', 'drive', 'lowBoost']
+    : sound.kind === 'sampler' || sound.kind === 'membrane' ? ['shift', 'unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'filterEnv', 'filterEnvTime', ...BASS_IDS]
     : [...SYNTH_PARAM_IDS];
   return SOUND_PARAMS.filter((p) => ids.includes(p.id));
 }
@@ -211,6 +213,26 @@ export interface Instrument {
 const midiToHz = (m: number) => Tone.Frequency(m, 'midi').toFrequency();
 
 export function createInstrument(soundId: string, destination: Tone.InputNode, params?: Record<string, number>, palette?: SoundPalette, drumFx?: DrumFx): Instrument {
+  const inst = makeInstrument(soundId, destination, params, palette, drumFx);
+  const sound = getSound(soundId);
+  if (sound.kind === 'drums' || sound.kind === 'fx' || sound.category === 'drums') return inst;
+  // "Deeper": every note of the sound moves down (or up) by whole steps, so a bass can be made really low.
+  let shift = Math.round(params?.shift ?? sound.params?.shift ?? 0);
+  const sh = (m: number) => Math.max(0, Math.min(127, m + shift));
+  return {
+    ...inst,
+    trigger: (m, d, t, v) => inst.trigger(sh(m), d, t, v),
+    attack: (m, t, v) => inst.attack(sh(m), t, v),
+    release: (m, t) => inst.release(sh(m), t),
+    glide: (a, b, ...rest) => inst.glide(sh(a), sh(b), ...rest),
+    setParams: (u) => {
+      shift = Math.round(u?.shift ?? sound.params?.shift ?? 0);
+      inst.setParams(u);
+    },
+  };
+}
+
+function makeInstrument(soundId: string, destination: Tone.InputNode, params?: Record<string, number>, palette?: SoundPalette, drumFx?: DrumFx): Instrument {
   const sound = getSound(soundId);
   // source -> tone (low-pass) -> [smooth -> buzz -> shelf -> wobble] -> volume -> destination
   // The bracketed palette part is only made once the palette is moved from the middle: those nodes run

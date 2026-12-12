@@ -11,16 +11,16 @@ import { getSound, isDrumSound } from '../../audio/instruments';
 import { soundName } from '../../i18n/names';
 import presets from '../../audio/presets.json';
 import { store, newPattern, newTrack, placeWithStudioEffects } from '../../state/store';
-import { BEATS_PER_BAR, DEFAULT_SONG_BARS, MAX_ROWS, MAX_SONG_BARS, REGION_TYPES, defaultEffects, uid, type Clip, type EffectRegion, type SlideMode, type TrackKind } from '../../models';
+import { BEATS_PER_BAR, DEFAULT_SONG_BARS, MAX_ROWS, MAX_SONG_BARS, REGION_TYPES, defaultEffects, uid, type Clip, type EffectRegion, type TrackKind } from '../../models';
 import { RegionLane, DRAG_REGION, findRegion, regionName, regionLabel, brushName, isFxBrush, type Brush } from './RegionLane';
 import { SoundShaper } from '../../components/SoundShaper';
 import { IconButton } from '../../components/IconButton';
 import { icon as iconSvg } from '../../components/icons';
 import { attachClipGain, ClipView } from './Clip';
 import { TrackView, TRACK_COLORS, trackName } from './Track';
-import { PluginSlots, DRAG_PLUGIN, addPluginSlot } from '../../components/PluginSlots';
+import { PluginSlots, DRAG_PLUGIN, addPluginSlot, newSlot } from '../../components/PluginSlots';
+import { SLOT_START } from '../../audio/plugins/builtin';
 import { getPlugin, listPlugins } from '../../audio/plugins/registry';
-import { CORE_CHAIN } from '../../audio/plugins/builtin';
 import type { PluginSlot } from '../../audio/plugins/types';
 
 const MIN_ROWS = 2;
@@ -560,13 +560,12 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
 
   /** Effects you can drag onto rows and clips (desktop); the settings panels also have "Add effect". */
   function effectsStrip(): HTMLElement {
-    const core = new Set(CORE_CHAIN.map((p) => p.id));
     return h(
       'div',
       { class: 'fx-strip' },
       h('span', { class: 'sound__label' }, t('arrange.effectsStrip')),
       listPlugins('effect')
-        .filter((p) => !core.has(p.id))
+        .filter((p) => !(p.id in SLOT_START)) // the four simple effects are the sliders; Room, Echo, Filter, Drive are their box versions
         .map((p) => {
           const chip = h(
             'button',
@@ -947,12 +946,11 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
 
   /** An effect box: which effect, its settings (square), how much, and where it is. */
   function boxSettings(r: EffectRegion, bar: (beats: number) => number): HTMLElement {
-    const core = new Set(CORE_CHAIN.map((p) => p.id));
     const kinds = h(
       'div',
       { class: 'chip-row' },
       listPlugins('effect')
-        .filter((p) => !core.has(p.id))
+        .filter((p) => !(p.id in SLOT_START)) // the four simple effects are the sliders; Room, Echo, Filter, Drive are their box versions
         .map((p) =>
           h(
             'button',
@@ -960,7 +958,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
               type: 'button',
               class: `chip chip--small${p.id === r.plugin!.pluginId ? ' is-active' : ''}`,
               'aria-pressed': String(p.id === r.plugin!.pluginId),
-              onClick: () => store.update(() => (r.plugin = { id: uid('s'), pluginId: p.id, params: {} })),
+              onClick: () => store.update(() => (r.plugin = newSlot(p.id))),
             },
             t(`plugin.${p.name}` as TextKey),
           ),
@@ -995,28 +993,11 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
 
   function clipSettings(clip: Clip): HTMLElement {
     const soundChanged = () => store.update(() => undefined, 'sound');
-    const modes: SlideMode[] = ['off', 'in', 'out'];
-    const slideRow = h(
-      'div',
-      { class: 'segmented', role: 'group', 'aria-label': t('arrange.slide') },
-      modes.map((mode) =>
-        Button({
-          label: t(`arrange.slide.${mode}`),
-          active: clip.slide.mode === mode,
-          variant: clip.slide.mode === mode ? 'primary' : 'subtle',
-          onClick: () => store.update(() => (clip.slide.mode = mode)),
-        }),
-      ),
-    );
-    const slideLength = MacroSlider({
-      label: t('arrange.slide'),
-      low: t('arrange.slide.short'),
-      high: t('arrange.slide.long'),
-      value: clip.slide.length,
-      disabled: clip.slide.mode === 'off',
-      onInput: (v) => (clip.slide.length = v),
-      onChange: () => store.update(() => undefined),
-    });
+    // Slides are time effects now (Slide up / Slide down on the row strip). A clip that still has an old slide can turn it off.
+    const oldSlide =
+      clip.slide.mode !== 'off'
+        ? h('div', { class: 'button-row' }, h('span', { class: 'hint' }, t(`arrange.slide.${clip.slide.mode}`)), Button({ label: t('arrange.slide.off'), variant: 'subtle', onClick: () => store.update(() => (clip.slide.mode = 'off')) }))
+        : null;
     const own = !!clip.effects;
     const fxToggle = h(
       'div',
@@ -1037,12 +1018,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     return Panel(
       t('arrange.clipSettings', { name: patternName(clip.patternId) }),
       [
-        h(
-          'div',
-          { class: 'settings-cols' },
-          // Drum clips cannot slide (hits have no pitch to glide between).
-          isDrumSound(project().patterns.find((p) => p.id === clip.patternId)?.presetId ?? '') ? null : h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.slide')), slideRow, slideLength),
-        ),
+        oldSlide,
         h('div', { class: 'stack' }, h('h3', { class: 'label' }, t('arrange.effectsForClip')), fxToggle, ...fx),
         PluginSlots((clip.plugins ??= []), (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'plugins.titleClip'),
       ],

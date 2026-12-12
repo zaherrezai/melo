@@ -532,6 +532,17 @@ export const EVEN: MeloPlugin = {
   },
 };
 
+/**
+ * Starting values when one of the four simple effects is used as an extra effect or an effect box:
+ * in the fixed chain they start silent (mix 0), but a box you draw should be heard at once.
+ */
+export const SLOT_START: Record<string, Record<string, number>> = {
+  'melo.space': { wet: 0.45, decay: 2.5 },
+  'melo.echo': { wet: 0.35, feedback: 0.35 },
+  'melo.grit': { drive: 0.6, wet: 1 },
+  'melo.tone': { cutoff: 900, resonance: 1.5 },
+};
+
 /** The fixed chain under the four simple sliders, in signal order. */
 export const CORE_CHAIN: MeloPlugin[] = [TONE, GRIT, ECHO, SPACE];
 

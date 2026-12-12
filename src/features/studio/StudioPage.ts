@@ -24,8 +24,9 @@ import { store, newPattern } from '../../state/store';
 import { BEATS_PER_BAR, MAX_BARS, MAX_ROWS, uid, type Clip, type Note, type Pattern } from '../../models';
 import { PianoRoll, type LoopRange, type PianoRollHandle } from './PianoRoll';
 import { BeatGrid } from './BeatGrid';
-import { DRUM_GROUPS, DRUM_KEYS, DRUM_LANES, drumSetting, shownLanes, variantIds, neutralDrumEffects, type DrumKitOptions } from '../../audio/drums';
-import { MacroSlider } from '../../components/MacroSlider';
+import { DRUM_GROUPS, DRUM_KEYS, DRUM_LANES, drumSetting, shownLanes, variantIds, neutralDrumEffects, type DrumGroup, type DrumKitOptions } from '../../audio/drums';
+import { VSlider } from '../../components/VSlider';
+import { fromUnit, toUnit, type PluginParam } from '../../audio/plugins/types';
 import { BEATS, type Beat } from '../../audio/beats';
 import { newTrack, placeWithStudioEffects } from '../../state/store';
 import { trackName } from '../arrange/Track';
@@ -374,34 +375,15 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         renderDrumMix();
       },
     });
-    const swing = MacroSlider({
-      label: t('drums.swing'),
-      low: t('drums.straight'),
-      high: t('drums.swung'),
-      value: draft().swing ?? 0,
-      min: 0,
-      max: 0.6,
-      step: 0.05,
-      onInput: (v) => (draft().swing = v || undefined),
-      onChange: () => store.update(() => undefined),
-    });
     // The "Add drum" list floats over the page (it never pushes the panels below it around).
     showPicker(pickerOpen ? drumPicker(kit) : null);
-    const picker = null;
     const lane = DRUM_LANES.find((l) => l.id === drumLaneId);
     if (!lane) {
-      drumMixHost.replaceChildren(h('div', { class: 'drum-mix__head' }, h('span', { class: 'hint' }, t('drums.pickHint')), h('span', { class: 'library__spacer' }), more), h('div', { class: 'drum-mix__sliders' }, swing), picker ?? '');
+      drumMixHost.replaceChildren(h('div', { class: 'drum-mix__head' }, h('span', { class: 'hint' }, t('drums.pickHint')), h('span', { class: 'library__spacer' }), more));
       return;
     }
     const key = (k: string) => `drum.${lane.id}.${k}`;
     const cur = drumSetting(kit, draft().soundParams, lane.id);
-    const set = (k: string, v: number | undefined, structural = false) => {
-      const sp = (draft().soundParams ??= {});
-      if (v === undefined) delete sp[key(k)];
-      else sp[key(k)] = v;
-      if (!Object.keys(sp).length) delete draft().soundParams;
-      store.update(() => undefined, structural ? 'project' : 'sound');
-    };
     const play = () => void engine.playNote(draft().presetId, lane.pitch, 0.25);
     const ids = variantIds(lane.id);
     const select = h(
@@ -410,10 +392,12 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       ids.map((id) => h('option', { value: id, selected: id === cur.variant }, t(`drumSound.${id}` as TextKey))),
     ) as HTMLSelectElement;
     select.addEventListener('change', () => {
-      set('sound', ids.indexOf(select.value));
+      const sp = (draft().soundParams ??= {});
+      sp[key('sound')] = ids.indexOf(select.value);
+      store.update(() => undefined, 'sound');
       setTimeout(play, 50);
     });
-    const userVal = (k: string, def: number) => draft().soundParams?.[key(k)] ?? def;
+    // Volume, pitch, length and swing are columns in "How it sounds" (one row with the pads and effects).
     drumMixHost.replaceChildren(
       h(
         'div',
@@ -421,68 +405,162 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         h('strong', {}, t(`drum.${lane.id}` as TextKey)),
         ids.length > 1 ? h('label', { class: 'drum-mix__sound' }, t('drums.sound'), select) : null,
         IconButton({ icon: 'play', label: t('drums.try'), onClick: play }),
-        Button({ label: t('palette.reset'), icon: 'undo', variant: 'subtle', onClick: () => (['sound', 'vol', 'tune', 'decay'].forEach((k) => delete draft().soundParams?.[key(k)]), set('vol', undefined, true)) }),
         h('span', { class: 'library__spacer' }),
         more,
       ),
-      h(
-        'div',
-        { class: 'drum-mix__sliders' },
-        MacroSlider({ label: t('drums.volume'), low: t('volume.quiet'), high: t('volume.loud'), value: userVal('vol', 0), min: -24, max: 6, step: 1, showValue: true, onInput: (v) => set('vol', v), onChange: play }),
-        MacroSlider({ label: t('drums.pitch'), low: t('pitch.lower'), high: t('pitch.higher'), value: userVal('tune', 0), min: -24, max: 24, step: 1, showValue: true, onInput: (v) => set('tune', v), onChange: play }),
-        MacroSlider({ label: t('drums.length'), low: t('drums.short'), high: t('drums.long'), value: userVal('decay', 1), min: 0.15, max: 4, step: 0.05, onInput: (v) => set('decay', v), onChange: play }),
-        swing,
-      ),
-      picker ?? '',
     );
   }
 
+  /** A drum row's own settings as upright columns: volume, pitch, swing (whole beat); length goes under Shape "More". */
+  function drumColumns(laneId: string) {
+    const key = (k: string) => `drum.${laneId}.${k}`;
+    const p = (id: string, min: number, max: number, def: number, step?: number) => ({ id, name: id, min, max, default: def, step });
+    const signed = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v)}`;
+    return {
+      cols: [
+        { key: 'drumVol', params: [p('vol', -24, 6, 0, 1)], label: t('drums.volume'), word: t('volume.loud'), hint: t('drums.volume'), format: (v: number) => `${signed(v)} dB` },
+        { key: 'drumTune', params: [p('tune', -24, 24, 0, 1)], label: t('drums.pitch'), word: `${t('pitch.lower')} / ${t('pitch.higher')}`, hint: t('drums.pitch'), format: signed },
+        { key: 'drumSwing', params: [p('swing', 0, 0.6, 0, 0.05)], label: t('drums.swing'), word: t('drums.swung'), hint: `${t('drums.swing')}: ${t('drums.straight')} ↔ ${t('drums.swung')}`, format: (v: number) => `${Math.round((v / 0.6) * 100)}%` },
+      ],
+      get: (id: string) => (id === 'swing' ? draft().swing ?? 0 : draft().soundParams?.[key(id)] ?? 0),
+      set: (id: string, v: number | undefined) => {
+        if (id === 'swing') return void (draft().swing = v || undefined);
+        const sp = (draft().soundParams ??= {});
+        if (v === undefined || v === 0) delete sp[key(id)];
+        else sp[key(id)] = v;
+        if (!Object.keys(sp).length) delete draft().soundParams;
+      },
+      onChange: (live: boolean) => {
+        store.update(() => undefined, 'sound');
+        if (!live && !engine.isListening) void engine.playNote(draft().presetId, DRUM_LANES.find((l) => l.id === laneId)!.pitch, 0.25);
+      },
+    };
+  }
+
+  /** Shape "More" for a drum: how long it rings. */
+  function drumLength(laneId: string): HTMLElement[] {
+    const k = `drum.${laneId}.decay`;
+    const param = { id: 'decay', name: 'Length', min: 0.15, max: 4, default: 1, unit: '', curve: 'exp' } as PluginParam;
+    const txt = (v: number) => `${v.toFixed(2)}×`;
+    const get = () => draft().soundParams?.[k] ?? 1;
+    const s = VSlider({
+      label: t('drums.length'),
+      title: `${t('drums.length')}: ${t('drums.short')} ↔ ${t('drums.long')}`,
+      value: toUnit(param, get()),
+      text: txt(get()),
+      onInput: (u) => {
+        const v = fromUnit(param, u);
+        (draft().soundParams ??= {})[k] = v;
+        store.update(() => undefined, 'sound');
+        return txt(v);
+      },
+      onChange: () => !engine.isListening && void engine.playNote(draft().presetId, DRUM_LANES.find((l) => l.id === laneId)!.pitch, 0.25),
+      onReset: () => {
+        delete draft().soundParams?.[k];
+        store.update(() => undefined, 'sound');
+        return { value: toUnit(param, 1), text: txt(1) };
+      },
+    });
+    return [s.el];
+  }
+
   /**
-   * "Add drum": every drum, grouped (kicks, snares & claps, hats, cymbals, toms, percussion), each with its sounds.
-   * A click puts that drum in the beat with that sound and plays it.
+   * "Add drum": one group at a time (tabs), each drum once (Kick and Kick 2 share one card), its sounds split into
+   * recordings and electronic ones. A click on a sound plays it and puts it on that drum's row (the picked one, else
+   * the first in the beat, else a new row); "+ Another" adds a second row of the same drum.
    */
+  let pickerGroup: DrumGroup = (DRUM_GROUPS as string[]).includes(localStorage.getItem('melo.drumPickerGroup') ?? '') ? (localStorage.getItem('melo.drumPickerGroup') as DrumGroup) : 'kick';
   function drumPicker(kit: DrumKitOptions | undefined): HTMLElement {
-    const shown = new Set(lanesNow().map((l) => l.id));
-    const groups = DRUM_GROUPS.map((g) => {
-      const rows = DRUM_LANES.filter((l) => l.group === g).map((lane) => {
-        const cur = drumSetting(kit, draft().soundParams, lane.id).variant;
-        const ids = variantIds(lane.id);
-        return h(
+    const shown = lanesNow().map((l) => l.id);
+    const plain = (id: string) => t(`drumSound.${id}` as TextKey).replace(/\s*[(（][^)）]*[)）]\s*$/, '');
+    const useLane = (laneId: string, variant: string) => {
+      const lane = DRUM_LANES.find((l) => l.id === laneId)!;
+      store.update(() => {
+        const d = draft();
+        if (!shown.includes(laneId)) d.drumLanes = [...shown, laneId];
+        const i = variantIds(laneId).indexOf(variant);
+        if (i >= 0) (d.soundParams ??= {})[`drum.${laneId}.sound`] = i;
+      });
+      drumLaneId = laneId;
+      beatGrid.render();
+      renderDrumMix();
+      renderPalette();
+      setTimeout(() => void engine.playNote(draft().presetId, lane.pitch, 0.25), 60);
+    };
+    const tabs = h(
+      'div',
+      { class: 'chips drum-picker__tabs', role: 'tablist' },
+      DRUM_GROUPS.map((g) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            class: `chip chip--small${g === pickerGroup ? ' is-active' : ''}`,
+            'aria-selected': String(g === pickerGroup),
+            onClick: () => {
+              pickerGroup = g;
+              localStorage.setItem('melo.drumPickerGroup', g);
+              renderDrumMix();
+            },
+          },
+          t(`drumGroup.${g}` as TextKey),
+          DRUM_LANES.some((l) => l.group === g && shown.includes(l.id)) ? h('span', { class: 'drum-picker__dot', 'aria-hidden': 'true' }) : null,
+        ),
+      ),
+    );
+    // Lanes that are the same drum (kick / kick2, snare / snare2, crash / crash2, ride / ride2) share one card.
+    const families = new Map<string, typeof DRUM_LANES>();
+    for (const l of DRUM_LANES.filter((x) => x.group === pickerGroup)) {
+      const f = l.id.replace(/2$/, '');
+      families.set(f, [...(families.get(f) ?? []), l]);
+    }
+    const cards = [...families.values()].map((lanes) => {
+      const inBeat = lanes.filter((l) => shown.includes(l.id));
+      const target = lanes.find((l) => l.id === drumLaneId && shown.includes(l.id)) ?? inBeat[0];
+      const current = target ? drumSetting(kit, draft().soundParams, target.id).variant : null;
+      const variants = [...new Set(lanes.flatMap((l) => variantIds(l.id)))];
+      const free = lanes.find((l) => !shown.includes(l.id));
+      const chip = (id: string) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: `chip chip--small${id === current ? ' is-active' : ''}`,
+            'aria-pressed': String(id === current),
+            onClick: () => {
+              const lane = target && variantIds(target.id).includes(id) ? target : (lanes.find((l) => !shown.includes(l.id) && variantIds(l.id).includes(id)) ?? lanes.find((l) => variantIds(l.id).includes(id))!);
+              useLane(lane.id, id);
+            },
+          },
+          plain(id),
+        );
+      const real = variants.filter((v) => v.startsWith('real'));
+      const made = variants.filter((v) => !v.startsWith('real'));
+      return h(
+        'div',
+        { class: `drum-picker__card${inBeat.length ? ' is-shown' : ''}` },
+        h(
           'div',
-          { class: `drum-picker__row${shown.has(lane.id) ? ' is-shown' : ''}` },
-          h('span', { class: 'drum-picker__name' }, t(`drum.${lane.id}` as TextKey)),
-          h(
-            'div',
-            { class: 'drum-picker__sounds' },
-            ids.map((id, i) =>
-              h(
-                'button',
-                {
-                  type: 'button',
-                  class: `chip chip--small${shown.has(lane.id) && id === cur ? ' is-active' : ''}${id.startsWith('real') ? ' is-real' : ''}`,
-                  title: t('drums.pickerHint'),
-                  onClick: () => {
-                    store.update(() => {
-                      const d = draft();
-                      if (!shown.has(lane.id)) d.drumLanes = [...lanesNow().map((l) => l.id), lane.id];
-                      const sp = (d.soundParams ??= {});
-                      sp[`drum.${lane.id}.sound`] = i;
-                    });
-                    drumLaneId = lane.id;
-                    beatGrid.render();
-                    renderDrumMix();
-                    setTimeout(() => void engine.playNote(draft().presetId, lane.pitch, 0.25), 60);
-                  },
-                },
-                t(`drumSound.${id}` as TextKey),
-              ),
+          { class: 'drum-picker__card-head' },
+          h('strong', {}, t(`drum.${lanes[0].id}` as TextKey)),
+          inBeat.map((l) =>
+            h(
+              'button',
+              { type: 'button', class: `drum-picker__tag${l.id === target?.id ? ' is-active' : ''}`, title: t('drums.pickRow'), onClick: () => ((drumLaneId = l.id), beatGrid.render(), renderDrumMix(), renderPalette()) },
+              `${t(`drum.${l.id}` as TextKey)}: ${plain(drumSetting(kit, draft().soundParams, l.id).variant)}`,
             ),
           ),
-        );
-      });
-      return h('div', { class: 'drum-picker__group' }, h('h3', { class: 'label' }, t(`drumGroup.${g}` as TextKey)), rows);
+          h('span', { class: 'library__spacer' }),
+          free && inBeat.length
+            ? h('button', { type: 'button', class: 'chip chip--small chip--tool', onClick: () => useLane(free.id, variantIds(free.id)[0]) }, `+ ${t('drums.another')}`)
+            : null,
+        ),
+        real.length ? h('div', { class: 'drum-picker__line' }, h('span', { class: 'drum-picker__kind is-real' }, t('drums.recorded')), h('div', { class: 'chips' }, real.map(chip))) : null,
+        made.length ? h('div', { class: 'drum-picker__line' }, h('span', { class: 'drum-picker__kind' }, t('drums.electronic')), h('div', { class: 'chips' }, made.map(chip))) : null,
+      );
     });
-    return h('div', { class: 'drum-picker' }, h('p', { class: 'hint' }, t('drums.pickerHint')), groups);
+    return h('div', { class: 'drum-picker' }, tabs, h('p', { class: 'hint' }, t('drums.pickerHint')), h('div', { class: 'drum-picker__cards' }, cards));
   }
   let pickerLayer: HTMLElement | null = null;
   /** Escape closes the floating "Add drum" list. */
@@ -1213,38 +1291,26 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     else engine.pause();
   }
 
-  /** The Listen / Stop button lives in its own host so starting a loop does not redraw the sliders. */
-  const listenBtnHost = h('span', { class: 'listen__btn' });
-  /** Bottom bar: one note (or the picked drum) repeats, so every change of the sound is heard at once. */
-  const auditionHost = h('div', { class: 'audition' });
-  function renderAudition() {
-    const repeating = engine.isListening && (listenSource === 'oneNote' || listenSource === 'hit');
-    auditionHost.replaceChildren(
-      Button({
-        label: repeating ? t('audition.stop') : drums() ? t('audition.hit') : t('audition.note'),
-        icon: repeating ? 'pause' : 'play',
-        variant: repeating ? 'primary' : 'subtle',
-        onClick: () => {
-          if (repeating) return engine.pause();
-          listenSource = drums() ? 'hit' : 'oneNote';
-          renderPalette();
-          startListening();
-        },
-      }),
-      h('span', { class: 'hint' }, t('audition.hint')),
-    );
-  }
-
+  /** The Listen / Repeat buttons live in their own host so starting a loop does not redraw the sliders. */
+  const listenBtnHost = h('span', { class: 'listen__btns' });
   function renderListenButton() {
-    renderAudition();
     const listening = engine.isListening;
+    const repeating = listening && (listenSource === 'oneNote' || listenSource === 'hit');
+    const small = (label: string, icon: string, active: boolean, onClick: () => void, title?: string) =>
+      h('button', { type: 'button', class: `chip chip--small chip--tool${active ? ' is-active' : ''}`, 'aria-pressed': String(active), title: title ?? label, onClick }, h('span', { class: 'chip__icon', html: iconSvg(icon as never) }), label);
     listenBtnHost.replaceChildren(
-      Button({
-        label: listening ? t('palette.stopLoop') : t('palette.loop'),
-        icon: listening ? 'pause' : 'loop',
-        variant: 'primary',
-        onClick: () => (engine.isListening ? engine.pause() : startListening()),
+      small(listening && !repeating ? t('palette.stopLoop') : t('palette.loop'), listening && !repeating ? 'pause' : 'loop', listening && !repeating, () => {
+        if (engine.isListening && !repeating) return engine.pause();
+        if (listenSource === 'oneNote' || listenSource === 'hit') listenSource = 'whole';
+        renderPalette();
+        startListening();
       }),
+      small(repeating ? t('audition.stop') : drums() ? t('audition.hit') : t('audition.note'), repeating ? 'pause' : 'play', repeating, () => {
+        if (repeating) return engine.pause();
+        listenSource = drums() ? 'hit' : 'oneNote';
+        renderPalette();
+        startListening();
+      }, t('audition.hint')),
     );
   }
 
@@ -1271,36 +1337,33 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         t(`listen.${src}` as TextKey),
       );
     };
-    renderListenButton();
-    // Drums: "how it sounds" shapes only the drum row that is picked, never the whole beat.
-    const drumLane = drums() ? DRUM_LANES.find((l) => l.id === drumLaneId) : undefined;
-    if (drums() && !drumLane) {
-      paletteHost.replaceChildren(h('p', { class: 'hint shaper__drum-hint' }, t('drums.shapeHint')));
-      return;
+    // Drums: "how it sounds" shapes only the drum row that is picked, never the whole beat; the first row is picked by default.
+    if (drums() && !DRUM_LANES.some((l) => l.id === drumLaneId)) {
+      drumLaneId = lanesNow().find((l) => l.id === 'kick')?.id ?? lanesNow()[0]?.id ?? 'kick';
+      beatGrid.render();
+      renderDrumMix();
     }
+    renderListenButton();
+    const drumLane = drums() ? DRUM_LANES.find((l) => l.id === drumLaneId) : undefined;
     const laneFx = drumLane ? ((d.drumFx ??= {})[drumLane.id] ??= neutralDrumEffects()) : null;
     paletteHost.replaceChildren(
       SoundShaper({
         effects: laneFx ?? d.effects,
         plugins: laneFx ? undefined : d.plugins,
         drums: !!laneFx,
+        shapeMore: drumLane ? drumLength(drumLane.id) : undefined,
+        lead: drumLane ? drumColumns(drumLane.id) : undefined,
         synth: laneFx ? undefined : synthSection(),
         onChange: (structural) => store.update(() => undefined, structural ? 'project' : 'sound'),
         top: [
-          drumLane ? h('p', { class: 'shaper__target' }, t('drums.shaping', { drum: t(`drum.${drumLane.id}` as TextKey) })) : null,
-          h(
-            'div',
-            { class: 'listen' },
-            h('span', { class: 'sound__label' }, t('listen.title')),
-            h('div', { class: 'chips', role: 'group', 'aria-label': t('listen.title') }, listenSources().map(chip)),
-          ),
+          drumLane ? h('span', { class: 'shaper__target' }, t('drums.shaping', { drum: t(`drum.${drumLane.id}` as TextKey) })) : null,
+          h('span', { class: 'sound__label' }, t('listen.title')),
+          h('div', { class: 'chips', role: 'group', 'aria-label': t('listen.title') }, listenSources().filter((s) => s !== 'oneNote' && s !== 'hit').map(chip)),
         ],
         buttons: [listenBtnHost],
         hint: t('effects.hint', { add: t('plugins.add') }),
       }),
-      auditionHost,
     );
-    renderAudition();
   }
 
   /** The sound's "Synth" settings (unison, octave layer, glide, filter sweep) as upright columns. */
@@ -1310,6 +1373,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     const pick = (...ids: string[]) => ids.map((id) => avail.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p);
     return {
       cols: [
+        { key: 'deep', params: pick('shift') },
         { key: 'width', params: pick('unison', 'unisonDetune', 'spread') },
         { key: 'layers', params: pick('octave', 'layerMix') },
         { key: 'filter', params: pick('filterEnv', 'filterEnvTime') },

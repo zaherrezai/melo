@@ -3,7 +3,7 @@ import { t, type TextKey } from '../../i18n';
 import { store } from '../../state/store';
 import { BEATS_PER_BAR, regionLayers, uid, type EffectRegion, type RegionType, type Track } from '../../models';
 import { getPlugin } from '../../audio/plugins/registry';
-import { DRAG_PLUGIN } from '../../components/PluginSlots';
+import { DRAG_PLUGIN, newSlot } from '../../components/PluginSlots';
 
 /** Drag data of a time-effect chip (effects strip → a row). */
 export const DRAG_REGION = 'application/x-melo-region';
@@ -51,7 +51,7 @@ export function findRegion(id: string): { track: Track; region: EffectRegion } |
 export function addRegion(track: Track, brush: Brush, start: number, length: number): EffectRegion {
   const base = { id: uid('r'), start: Math.max(0, start), length: Math.max(0.25, length) };
   const region: EffectRegion = isFxBrush(brush)
-    ? { ...base, type: 'effect', amount: 1, plugin: { id: uid('s'), pluginId: brush.slice(3), params: {} } }
+    ? { ...base, type: 'effect', amount: 1, plugin: newSlot(brush.slice(3)) }
     : { ...base, type: brush, amount: 0.8 };
   store.update(() => (track.regions ??= []).push(region));
   return region;

@@ -605,7 +605,7 @@
   "region.about.distort": "در این تکه زبر و وزوزی، بعد دوباره تمیز.",
   "region.about.crush": "در این تکه زبر مثل کنسول بازی قدیمی.",
   "drums.add": "افزودن درام",
-  "drums.pickerHint": "یک درام انتخاب کن تا یک ردیف شود. روی هر صدا بزن تا بشنوی.",
+  "drums.pickerHint": "روی یک صدا بزن: آن را می‌شنوی و روی ردیف همان درام می‌رود. «+ یکی دیگر» یک ردیف دوم از همان درام اضافه می‌کند.",
   "drums.remove": "حذف این ردیف درام",
   "drums.removed": "{drum} حذف شد",
   "drums.swing": "تاب",
@@ -738,5 +738,12 @@
   "synth.drive.hint": "صدا را هُل می‌دهد تا قوی‌تر، اشباع‌شده و تهاجمی‌تر شود.",
   "synth.lowBoost.hint": "صداهای خیلی بم بیشتر (shelf روی 90 هرتز).",
   "settings.exportMp3": "ذخیره به‌صورت MP3",
-  "settings.mp3Quality": "کیفیت MP3"
+  "settings.mp3Quality": "کیفیت MP3",
+  "drums.pickRow": "تنظیم همین ردیف",
+  "drums.another": "یکی دیگر",
+  "drums.recorded": "ضبط‌شده",
+  "drums.electronic": "الکترونیک",
+  "synth.deep": "بم‌تر",
+  "synth.deep.word": "بم ↔ زیر",
+  "synth.shift.hint": "کل صدا را بم‌تر یا زیرتر می‌کند. −12 یعنی خیلی بم‌تر (یک بیس سنگین و بزرگ)."
 }

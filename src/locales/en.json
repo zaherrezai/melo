@@ -605,7 +605,7 @@
   "region.about.distort": "Rough and fuzzy for this stretch, then clean again.",
   "region.about.crush": "Gritty, like an old game console, for this stretch.",
   "drums.add": "Add drum",
-  "drums.pickerHint": "Pick a drum to add it as a row. Click a sound to hear it.",
+  "drums.pickerHint": "Click a sound: you hear it and it goes on that drum's row. “+ Another” adds a second row of the same drum.",
   "drums.remove": "Remove this drum row",
   "drums.removed": "{drum} removed",
   "drums.swing": "Swing",
@@ -738,5 +738,12 @@
   "synth.drive.hint": "Pushes the sound for a stronger, saturated, aggressive tone.",
   "synth.lowBoost.hint": "More of the very low sounds (shelf at 90 Hz).",
   "settings.exportMp3": "Save as MP3",
-  "settings.mp3Quality": "MP3 quality"
+  "settings.mp3Quality": "MP3 quality",
+  "drums.pickRow": "Shape this row",
+  "drums.another": "Another",
+  "drums.recorded": "Recorded",
+  "drums.electronic": "Electronic",
+  "synth.deep": "Deeper",
+  "synth.deep.word": "Low ↔ high",
+  "synth.shift.hint": "Moves the whole sound lower or higher. −12 = a lot deeper (a big, heavy bass)."
 }

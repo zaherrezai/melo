@@ -318,3 +318,11 @@ VST/AU plugins cannot run in a browser at all.
 ## Piano roll note editing (Dec 12 2026)
 - Grab zones: `noteNear()` finds the note under or next to the pointer. The end handle is the last `EDGE_IN` = 12 px (at most 40% of the note) plus `EDGE_OUT` = 8 px past the end. The start handle is the first 6 px on notes wider than 24 px (`resizeStart`, the end stays fixed). On thin rows (< 20 px) the rows above and below are checked too.
 - `engine.noteOn` / `playNote` / `noteOff` do nothing before the audio graph exists (no error when previewing before audio start).
+
+## Round 15 (Dec 12 2026): one row of cards, small listen buttons, drum picker, Deeper
+- SoundShaper layout: top line (`top` + `buttons` + "Back to the middle" as small chips) → `.shaper__cards` = one wrapping row of equal-height cards ([lead columns] Shape, Colour, Movement, Tone, Grit, Echo, Space) → sentence → Synth + Extra effects side by side. Cards wrap; nothing scrolls sideways when "More" is open. `paletteParts()` / `effectColumnList()` / `paramColumnList()` return the pieces.
+- Studio: "Listen in a loop" and "Repeat one note / this drum" are small chips in the top line (the bottom audition bar is gone; the duplicate "This drum" chip too).
+- Drums: a drum row is always picked (kick first). Its Volume, Pitch and Swing are lead columns (`drumColumns`), its Length is Shape → More (`drumLength`). The head under the beat grid keeps name, sound list, try, Add drum.
+- "Add drum" picker: group tabs (`melo.drumPickerGroup`), one card per drum family (kick/kick2 etc.), sounds split into Recorded / Electronic, tags show the rows in the beat; "+ Another" adds the family's second row.
+- Clip settings: Slide buttons removed (Slide up/down are time effects); an old clip with a slide shows "Off".
+- `shift` sound param (−24..+12 semitones, "Deeper" column first in Synth): `createInstrument` wraps every melodic sound and moves all its notes. `SLOT_START` gives the four slider effects audible start values if used as slots (they stay out of the effect lists: Room / Echo / Filter / Warm drive are their box versions).

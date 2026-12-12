@@ -2754,3 +2754,171 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 .input--auto {
   width: auto;
 }
+
+/* ---------- round 15: one row of equal cards, small listen buttons on top, clearer "Add drum" ---------- */
+.shaper.shaper--row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.shaper__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.shaper__bar .chips {
+  gap: var(--space-1);
+}
+.shaper__bar .sound__label {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.listen__btns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.chip--tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.chip__icon {
+  display: inline-flex;
+}
+.chip__icon svg {
+  width: 14px;
+  height: 14px;
+}
+.shaper__target {
+  font-size: 13px;
+  font-weight: var(--fw-bold);
+  color: var(--color-accent);
+}
+.shaper__cards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.shaper__cards > .pcard,
+.shaper__cards > .fxcol {
+  justify-content: space-between;
+}
+.shaper__cards > .fxcol {
+  width: 64px;
+}
+.shaper__cards > .fxcol.is-expanded,
+.shaper__cards > .pcard.is-expanded {
+  width: auto;
+}
+.shaper__cards > .fxcol .fxcol__body {
+  flex: 1 1 auto;
+  align-items: center;
+}
+.shaper--row > .palette__desc {
+  margin: 0;
+}
+.shaper__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-4);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}
+.shaper__more > :not(.shaper__synth) {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.drum-mix__head {
+  flex-wrap: wrap;
+}
+
+.drum-picker__tabs {
+  gap: var(--space-1);
+}
+.drum-picker__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  margin-inline-start: var(--space-1);
+}
+.drum-picker__cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.drum-picker__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+.drum-picker__card.is-shown {
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+}
+.drum-picker__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.drum-picker__tag {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--radius-control);
+  border: var(--border-width) solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.drum-picker__tag.is-active {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+.drum-picker__line {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+.drum-picker__line .chips {
+  gap: var(--space-1);
+}
+.drum-picker__kind {
+  font-size: 12px;
+  color: var(--color-text-faint);
+  padding-top: 4px;
+}
+.drum-picker__kind.is-real::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #3ecf8e;
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+}
+@media (max-width: 600px) {
+  .drum-picker__line {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+}
+.shaper__cards > .fxcol {
+  justify-content: flex-start;
+}
+.shaper__cards > .fxcol .fxcol__body {
+  flex: 0 0 auto;
+  align-items: flex-start;
+}
+.shaper__cards > .fxcol .fxcol__word {
+  margin-top: auto;
+}

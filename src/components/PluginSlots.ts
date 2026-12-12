@@ -8,7 +8,7 @@ import { openMenu } from './Toolbar';
 import { t, type TextKey } from '../i18n';
 import { uid } from '../models';
 import { getPlugin, listPlugins } from '../audio/plugins/registry';
-import { CORE_CHAIN } from '../audio/plugins/builtin';
+import { SLOT_START } from '../audio/plugins/builtin';
 import { fromUnit, paramValue, toUnit, type PluginSlot } from '../audio/plugins/types';
 
 /** Drag-and-drop types: a new effect from the effects strip, or a slot being moved in its list. */
@@ -17,7 +17,12 @@ const DRAG_SLOT = 'application/x-melo-slot';
 
 /** Adds an effect (by plugin id) to a list of slots. */
 export function addPluginSlot(slots: PluginSlot[], pluginId: string, at = slots.length): void {
-  slots.splice(at, 0, { id: uid('s'), pluginId, params: {} });
+  slots.splice(at, 0, newSlot(pluginId));
+}
+
+/** A new slot of an effect; the four simple effects start audible (see SLOT_START). */
+export function newSlot(pluginId: string): PluginSlot {
+  return { id: uid('s'), pluginId, params: { ...(SLOT_START[pluginId] ?? {}) } };
 }
 
 /**
@@ -26,7 +31,6 @@ export function addPluginSlot(slots: PluginSlot[], pluginId: string, at = slots.
  */
 export function PluginSlots(slots: PluginSlot[], onChange: (structural: boolean) => void, title: TextKey = 'plugins.title', opts: { single?: boolean } = {}): HTMLElement {
   const list = h('div', { class: 'slots' });
-  const core = new Set(CORE_CHAIN.map((p) => p.id));
 
   const list_id = uid('l'); // a slot can only be moved inside its own list
   slots.forEach((slot, index) => {
@@ -153,7 +157,7 @@ export function PluginSlots(slots: PluginSlot[], onChange: (structural: boolean)
       openMenu(
         addBtn,
         listPlugins('effect')
-          .filter((p) => !core.has(p.id))
+        .filter((p) => !(p.id in SLOT_START)) // the four simple effects are the sliders; Room, Echo, Filter, Drive are their box versions
           .map((p) => ({
             id: p.id,
             icon: p.icon ?? 'sliders',
