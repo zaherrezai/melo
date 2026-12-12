@@ -296,3 +296,5 @@ VST/AU plugins cannot run in a browser at all.
 - "Add drum" list is a floating layer (`.drum-picker-layer` on body; backdrop, × or Esc closes) so the Studio panel order never changes: Beat → drum controls → How it sounds.
 - Compact SoundShaper: right column max 300px, 64px labels, small thumbs, hints as title tooltips.
 - Arrange paste: Ctrl+V pastes at the cell under the mouse (row + bar) when the mouse is over a lane, else at the playhead; a dashed `.arrange__paste-mark` shows where; right-click on empty lane space → "Paste here".
+
+- Demo song "First Light" (src/demo/demoSong.ts, lazy-loaded): Settings → Demo song; the user's own project is kept in localStorage melo.project.beforeDemo until "Back to my song". WAV + project JSON in /mnt/project-files/melo/demo/.

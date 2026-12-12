@@ -13,6 +13,8 @@ import { MicNotice } from '../../components/MicNotice';
 import { store, newProject, isProject } from '../../state/store';
 import { PacksPanel } from './PacksPanel';
 
+const BEFORE_DEMO = 'melo.project.beforeDemo';
+
 export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose: () => void } {
   const micHost = h('div', { class: 'stack' });
   let busy = false;
@@ -73,6 +75,30 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
 
   function exportProject() {
     downloadBlob(new Blob([JSON.stringify(store.project, null, 2)], { type: 'application/json' }), 'melo-project.json');
+  }
+
+  /** The demo song replaces the project, so the user's own song is kept here until they go back to it. */
+  async function loadDemo() {
+    engine.stop();
+    const hasOwn = store.project.clips.length > 0 || store.project.draft.notes.length > 0;
+    if (hasOwn && !store.project.patterns.some((p) => p.id.startsWith('demo_'))) localStorage.setItem(BEFORE_DEMO, JSON.stringify(store.project));
+    const { demoSong } = await import('../../demo/demoSong');
+    store.replaceProject(demoSong());
+    store.setUi({ tab: 'arrange' });
+    toast(t('toast.demoLoaded'));
+  }
+
+  function backToMine() {
+    try {
+      const data = JSON.parse(localStorage.getItem(BEFORE_DEMO) ?? 'null');
+      if (!isProject(data)) throw new Error('invalid');
+      engine.stop();
+      store.replaceProject(data);
+      localStorage.removeItem(BEFORE_DEMO);
+      toast(t('toast.projectLoaded'));
+    } catch {
+      toast(t('toast.projectInvalid'), 'error');
+    }
   }
 
   const fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true });
@@ -138,6 +164,8 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
           { class: 'button-row' },
           Button({ label: t('settings.exportProject'), icon: 'download', onClick: exportProject }),
           Button({ label: t('settings.importProject'), icon: 'upload', onClick: () => fileInput.click() }),
+          Button({ label: t('settings.demoSong'), icon: 'play', variant: 'subtle', onClick: loadDemo }),
+          localStorage.getItem(BEFORE_DEMO) ? Button({ label: t('settings.backToMine'), icon: 'undo', variant: 'subtle', onClick: backToMine }) : null,
           Button({
             label: t('settings.newProject'),
             icon: 'file',

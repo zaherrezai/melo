@@ -671,5 +671,8 @@
   "param.layers.dirt": "How loud the rough, gritty copy is.",
   "param.layers.spread": "How far the copies are moved in time from each other.",
   "param.layers.detune": "How much the copies are out of tune, for a wider sound.",
-  "xy.layers": "→ copies more apart in time · ↑ more of the lower copy"
+  "xy.layers": "→ copies more apart in time · ↑ more of the lower copy",
+  "settings.demoSong": "Demo song",
+  "settings.backToMine": "Back to my song",
+  "toast.demoLoaded": "Demo song loaded. Press play. Your own song is kept: Settings → Back to my song."
 }
