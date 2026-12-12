@@ -2922,3 +2922,16 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 .shaper__cards > .fxcol .fxcol__word {
   margin-top: auto;
 }
+
+/* Mouth beats: which drum is being recorded */
+.tb-target select {
+  height: 28px;
+  max-width: 120px;
+  padding: 0 var(--space-1);
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-size: var(--fs-label);
+}

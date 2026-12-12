@@ -223,6 +223,8 @@ class Engine {
   private buses = new Map<string, PluginChain>();
   private busGains = new Map<string, Tone.Gain>(); // row volume, after the row's effects
   private rowRegions = new Map<string, RowRegions>(); // effect regions of a row, between its effects and its volume
+  /** performance.now() at which beat 0 of the last start is heard (for lining up a recording with playback). */
+  beatZeroAt = 0;
   private cue = 0; // where Play starts in the song when stopped (beats), set by clicking the ruler
   private groups = new Map<string, Group & { presetId: string }>();
   private previewChain: EffectChain | null = null;
@@ -316,6 +318,9 @@ class Engine {
     const tr = Tone.getTransport();
     if (fromStop && mode === 'song' && this.cue > 0) tr.start('+0.05', `${Math.round(this.cue * tr.PPQ)}i`);
     else tr.start('+0.05');
+    const raw = Tone.getContext().rawContext as AudioContext;
+    const ahead = Tone.now() + 0.05 - raw.currentTime + (raw.outputLatency || raw.baseLatency || 0);
+    this.beatZeroAt = performance.now() + ahead * 1000;
     this.tick();
     // The transport only reports "started" once its start time (+50 ms) has passed: tick again then.
     setTimeout(this.tick, 80);

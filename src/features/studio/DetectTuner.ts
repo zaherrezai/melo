@@ -41,12 +41,24 @@ export function DetectTuner(p: DetectTunerProps): HTMLElement {
       },
       label,
     );
-  const engineChip = (engine: DetectSettings['engine'], label: string) =>
-    h(
+  const engineChip = (engine: DetectSettings['engine'], label: string, tracker?: DetectSettings['tracker'], title?: string) => {
+    const on = s.engine === engine && (engine !== 'tracker' || (s.tracker === 'crepe') === (tracker === 'crepe'));
+    return h(
       'button',
-      { type: 'button', class: `chip${s.engine === engine ? ' is-active' : ''}`, 'aria-pressed': String(s.engine === engine), onClick: () => ((s.engine = engine), render()) },
+      {
+        type: 'button',
+        class: `chip${on ? ' is-active' : ''}`,
+        'aria-pressed': String(on),
+        title,
+        onClick: () => {
+          s.engine = engine;
+          if (engine === 'tracker') s.tracker = tracker ?? 'pyin';
+          render();
+        },
+      },
       label,
     );
+  };
   const tech = (text: string) => h('span', { class: 'advanced__tech' }, text);
   const toggle = (on: boolean, label: string, title: string, onClick: () => void) =>
     h('button', { type: 'button', class: `chip chip--small${on ? ' is-active' : ''}`, 'aria-pressed': String(on), title, onClick }, `${on ? '✓ ' : ''}${label}`);
@@ -74,7 +86,7 @@ export function DetectTuner(p: DetectTunerProps): HTMLElement {
     body.replaceChildren(
       h('div', { class: 'chips', role: 'group', 'aria-label': t('tune.kind') }, modeChip('hum', t('detect.hum')), modeChip('songMelody', t('detect.songMelody')), modeChip('song', t('detect.song'))),
       s.mode === 'hum'
-        ? h('div', { class: 'chips', role: 'group', 'aria-label': t('tune.engine') }, engineChip('tracker', t('tune.quick')), engineChip('model', t('tune.detailed')))
+        ? h('div', { class: 'chips', role: 'group', 'aria-label': t('tune.engine') }, engineChip('tracker', t('tune.quick'), 'pyin'), engineChip('tracker', t('tune.exact'), 'crepe', t('tune.exactHint')), engineChip('model', t('tune.detailed')))
         : h('p', { class: 'hint' }, t('tune.songPart', { s: MAX_SONG_SECONDS })),
       s.mode === 'hum'
         ? h(

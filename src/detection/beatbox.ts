@@ -99,6 +99,12 @@ export interface BeatboxOptions {
   sensitivity?: number;
   /** Use this speed instead of finding one. */
   tempo?: number;
+  /** Every hit is this drum (General MIDI pitch) instead of guessing kick / snare / hi-hat. */
+  kind?: number;
+  /** Seconds into the recording where step 0 is (the app played the beat along); needs `tempo`. */
+  anchor?: number;
+  /** With `anchor`: wrap steps into a clip of this many steps (recording over a looping clip). */
+  loopSteps?: number;
 }
 
 export function detectBeats(x: Float32Array, sr: number, opts: BeatboxOptions = {}): BeatResult {
@@ -229,13 +235,18 @@ export function detectBeats(x: Float32Array, sr: number, opts: BeatboxOptions = 
   const tempo = fit.tempo;
   const stepSec = 60 / tempo / 4;
   const phase = fit.phase;
-  const rawSteps = times.map((t) => Math.round((t - phase) / stepSec));
-  const first = Math.min(...rawSteps);
+  const anchored = opts.anchor !== undefined && opts.tempo !== undefined;
+  const rawSteps = times.map((t) => Math.round((t - (anchored ? opts.anchor! : phase)) / stepSec));
+  const loop = opts.loopSteps ?? 0;
+  const first = anchored ? 0 : Math.min(...rawSteps);
+  if (opts.kind !== undefined) kinds = kinds.map(() => opts.kind!);
   const loudest = Math.max(...feats.map((c) => c.loud)) || 1;
   const hits: BeatHit[] = [];
   const taken = new Set<string>();
   onsets.forEach((f, i) => {
-    const step = rawSteps[i] - first;
+    let step = rawSteps[i] - first;
+    if (anchored && loop > 0) step = ((step % loop) + loop) % loop;
+    else if (step < 0) return;
     const key = `${kinds[i]}@${step}`;
     if (taken.has(key)) return;
     taken.add(key);

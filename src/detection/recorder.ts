@@ -3,6 +3,8 @@ export interface Recording {
   stop(): Promise<AudioBuffer>;
   cancel(): void;
   level(): number; // 0..1, for a simple input meter
+  /** performance.now() when the recording began (sample 0 of the result). */
+  startedAt: number;
 }
 
 /**
@@ -60,14 +62,15 @@ export async function requestMicrophoneAccess(): Promise<MicStatus> {
   }
 }
 
-export async function startRecording(deviceId: string | null): Promise<Recording> {
+export async function startRecording(deviceId: string | null, opts: { echoCancel?: boolean } = {}): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('no-mic-support');
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       deviceId: deviceId ? { exact: deviceId } : undefined,
       // Music, not a phone call: noise suppression cuts short mouth-drum sounds ("ts", "k") as "noise",
       // and automatic gain makes every hit equally loud, so all three are off.
-      echoCancellation: false,
+      // Echo cancellation only while the app plays along (it removes our own beat from the microphone).
+      echoCancellation: opts.echoCancel ?? false,
       noiseSuppression: false,
       autoGainControl: false,
     },
@@ -83,6 +86,7 @@ export async function startRecording(deviceId: string | null): Promise<Recording
   const chunks: Blob[] = [];
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   recorder.start();
+  const startedAt = performance.now();
 
   const cleanup = () => {
     stream.getTracks().forEach((t) => t.stop());
@@ -90,6 +94,7 @@ export async function startRecording(deviceId: string | null): Promise<Recording
   };
 
   return {
+    startedAt,
     level() {
       analyser.getFloatTimeDomainData(levelData);
       let sum = 0;

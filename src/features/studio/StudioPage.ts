@@ -124,6 +124,7 @@ type IconButtonDef = Parameters<typeof IconButton>[0];
 
 export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   let rec: RecState = { kind: 'idle' };
+  type BeatTake = { pitch?: number; anchor?: number };
   const draft = () => store.project.draft;
   const totalBeats = () => draft().bars * BEATS_PER_BAR;
   const drums = () => isDrumSound(draft().presetId);
@@ -616,7 +617,16 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     const status = await micStatus();
     if (status !== 'ok') return showMicNotice(status);
     try {
-      const r = await startRecording(store.ui.micId);
+      // Mouth drums for one drum over a beat that already has other drums: the app plays them along,
+      // so the new hits land in time with them (echo cancellation keeps the speakers out of the recording).
+      const lane = drums() ? DRUM_LANES.find((l) => l.id === beatTarget) : undefined;
+      const along = lane ? draft().notes.filter((n) => n.pitch !== lane.pitch) : [];
+      const r = await startRecording(store.ui.micId, { echoCancel: along.length > 0 });
+      beatTake = { pitch: lane?.pitch };
+      if (along.length) {
+        await engine.listen({ notes: along, lengthBeats: draft().bars * 4 });
+        beatTake.anchor = (engine.beatZeroAt - r.startedAt) / 1000;
+      }
       rec = { kind: 'recording', rec: r, startedAt: performance.now() };
       renderToolbar();
       meterLoop();
@@ -635,13 +645,20 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   async function finishRecording() {
     if (rec.kind !== 'recording') return;
     const r = rec.rec;
-    if (drums()) return beatFrom(() => r.stop(), t('tune.recording'));
+    if (drums()) {
+      engine.stop();
+      return beatFrom(() => r.stop(), t('tune.recording'), beatTake);
+    }
     await detectFrom(() => r.stop(), defaultDetectSettings('hum'), t('tune.recording'));
   }
 
   /** Mouth drums → a beat: kicks, snares and hi-hats on the grid (detection/beatbox.ts). */
   let beatSensitivity = 0.5;
-  async function beatFrom(getAudio: () => Promise<AudioBuffer>, name: string) {
+  /** Which drum the mouth beat is for: 'auto' = find kick / snare / hi-hat, else a lane id (every hit goes there). */
+  let beatTarget = localStorage.getItem('melo.beatTarget') ?? 'auto';
+  /** The take being recorded: forced drum, and where beat 0 is in the recording when the beat played along. */
+  let beatTake: BeatTake = {};
+  async function beatFrom(getAudio: () => Promise<AudioBuffer>, name: string, take: BeatTake = { pitch: DRUM_LANES.find((l) => l.id === beatTarget)?.pitch }) {
     engine.stop();
     rec = { kind: 'detecting', pct: 0 };
     renderToolbar();
@@ -649,18 +666,27 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       const audio = await getAudio();
       lastAudio = { audio, name };
       const { detectBeats, mixDown } = await import('../../detection/beatbox');
-      const result = detectBeats(mixDown(audio), audio.sampleRate, { sensitivity: beatSensitivity });
+      const anchored = take.anchor !== undefined;
+      const result = detectBeats(mixDown(audio), audio.sampleRate, {
+        sensitivity: beatSensitivity,
+        kind: take.pitch,
+        ...(anchored ? { anchor: take.anchor, tempo: store.project.tempo, loopSteps: draft().bars * 16 } : {}),
+      });
       if (!result.hits.length) toast(t('beat.none'), 'error');
       else {
         commit(() => {
           const d = draft();
-          d.notes = result.hits.map((hit) => ({ id: uid('n'), pitch: hit.pitch, start: hit.step / 4, duration: 0.25, velocity: hit.velocity }));
-          d.bars = Math.min(MAX_BARS, Math.max(1, result.bars));
+          const made = result.hits.map((hit) => ({ id: uid('n'), pitch: hit.pitch, start: hit.step / 4, duration: 0.25, velocity: hit.velocity }));
+          // One drum: only that drum's row is replaced, the other drums stay.
+          d.notes = take.pitch !== undefined ? [...d.notes.filter((n) => n.pitch !== take.pitch), ...made] : made;
+          if (!anchored) d.bars = Math.min(MAX_BARS, Math.max(take.pitch !== undefined ? d.bars : 1, result.bars));
+          const lane = DRUM_LANES.find((l) => l.pitch === take.pitch);
+          if (lane && d.drumLanes && !d.drumLanes.includes(lane.id)) d.drumLanes = [...d.drumLanes, lane.id];
         });
         beatGrid.render();
         toast(t('beat.found', { n: result.hits.length }));
       }
-      showBeatNotice(result.hits, result.tempo, audio);
+      showBeatNotice(result.hits, anchored ? store.project.tempo : result.tempo, audio, take);
     } catch (e) {
       console.error(e);
       toast(t('toast.detectFailed'), 'error');
@@ -672,13 +698,14 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   }
 
   /** What was found, the speed it was made at, and "fewer / more hits" to try again. */
-  function showBeatNotice(hits: { pitch: number }[], tempo: number, audio: AudioBuffer) {
+  function showBeatNotice(hits: { pitch: number }[], tempo: number, audio: AudioBuffer, take: BeatTake) {
     const count = (...p: number[]) => hits.filter((x) => p.includes(x.pitch)).length;
     const song = store.project.tempo;
     const again = (d: number) => {
       beatSensitivity = Math.min(0.95, Math.max(0.05, beatSensitivity + d));
-      void beatFrom(async () => audio, lastAudio?.name ?? '');
+      void beatFrom(async () => audio, lastAudio?.name ?? '', take);
     };
+    const lane = DRUM_LANES.find((l) => l.pitch === take.pitch);
     micNoticeHost.replaceChildren(
       h(
         'div',
@@ -687,13 +714,13 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         h(
           'div',
           { class: 'notice__text' },
-          h('strong', {}, t('beat.summary', { kick: count(36), snare: count(38), hat: count(42, 46) })),
+          h('strong', {}, lane ? t('beat.summaryOne', { n: hits.length, drum: t(`drum.${lane.id}` as TextKey) }) : t('beat.summary', { kick: count(36), snare: count(38), hat: count(42, 46) })),
           h('p', {}, Math.abs(tempo - song) > 3 ? t('beat.speedDiff', { mine: tempo, song }) : t('beat.speedSame')),
           h(
             'div',
             { class: 'button-row' },
             Math.abs(tempo - song) > 3
-              ? Button({ label: t('beat.useSpeed', { n: tempo }), variant: 'primary', onClick: () => (store.update((p) => (p.tempo = tempo)), showBeatNotice(hits, tempo, audio)) })
+              ? Button({ label: t('beat.useSpeed', { n: tempo }), variant: 'primary', onClick: () => (store.update((p) => (p.tempo = tempo)), showBeatNotice(hits, tempo, audio, take)) })
               : null,
             Button({ label: t('beat.fewer'), variant: 'subtle', onClick: () => again(0.15) }),
             Button({ label: t('beat.more'), variant: 'subtle', onClick: () => again(-0.15) }),
@@ -897,6 +924,23 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     });
   }
 
+  /** Which drum the mouth beat is for: Auto (kick / snare / hi-hat found by sound) or one drum row. */
+  function beatTargetSelect(disabled: boolean): HTMLElement {
+    const lanes = lanesNow();
+    if (beatTarget !== 'auto' && !lanes.some((l) => l.id === beatTarget)) beatTarget = 'auto';
+    const sel = h(
+      'select',
+      { 'aria-label': t('beat.target'), title: t('beat.targetHint'), disabled },
+      h('option', { value: 'auto', selected: beatTarget === 'auto' }, t('beat.targetAuto')),
+      lanes.map((l) => h('option', { value: l.id, selected: beatTarget === l.id }, t(`drum.${l.id}` as TextKey))),
+    ) as HTMLSelectElement;
+    sel.addEventListener('change', () => {
+      beatTarget = sel.value;
+      localStorage.setItem('melo.beatTarget', beatTarget);
+    });
+    return h('label', { class: 'tb-bars tb-target' }, h('span', {}, t('beat.target')), sel);
+  }
+
   /** A number box for the clip length, so long clips (16, 20... bars) need no clicking. */
   function barsInput(bars: number): HTMLElement {
     const input = h('input', { type: 'number', min: '1', max: String(MAX_BARS), step: '1', value: String(bars), 'aria-label': t('studio.barsLabel') }) as HTMLInputElement;
@@ -1042,6 +1086,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
             onClick: () => void toggleRecord(),
           },
         ],
+        content: drums() ? [beatTargetSelect(busy)] : [],
       },
       {
         id: 'edit',

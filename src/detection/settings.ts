@@ -25,6 +25,8 @@ export interface DetectSettings {
   inKey?: boolean;
   /** hum: find the speed the tune was sung at (else the song's speed, counted from the first note). */
   findSpeed?: boolean;
+  /** hum, quick engine: 'pyin' (smooth, sure pitch line; default), plain 'yin' (the older tracker) or 'crepe' (small neural network, ~2.6 MB download, slower). */
+  tracker?: 'pyin' | 'yin' | 'crepe';
 }
 
 export function defaultDetectSettings(mode: DetectMode): DetectSettings {

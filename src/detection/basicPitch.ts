@@ -2,7 +2,7 @@ import * as tf from '@tensorflow/tfjs';
 import { BasicPitch, addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '@spotify/basic-pitch';
 import type { Note } from '../models';
 import { BEATS_PER_BAR, MAX_BARS, uid } from '../models';
-import { trackPitch } from './pitchTrack';
+import { pitchFrames, trackPitch } from './pitchTrack';
 import { MAX_SONG_SECONDS } from './limits';
 import { fitTempo } from './tempo';
 import { MIN_AMPLITUDE, defaultDetectSettings, type DetectSettings } from './settings';
@@ -141,7 +141,15 @@ export async function detectNotes(audio: AudioBuffer, tempo: number, onProgress?
   if (s.engine === 'tracker') {
     // 1) Pitch tracker for a single voice (fast, no model download).
     onProgress?.(0.05);
-    const raw = trackPitch(await resample(part, TRACK_RATE));
+    const voice = await resample(part, TRACK_RATE);
+    const method = s.tracker ?? 'pyin';
+    let external: [number, number][][] | undefined;
+    if (method === 'crepe') {
+      const { crepeCandidates } = await import('./crepe');
+      const fr = pitchFrames(voice);
+      external = await crepeCandidates(fr.data, fr.hop, fr.count, fr.silent, (p) => onProgress?.(0.05 + p * 0.45));
+    }
+    const raw = trackPitch(voice, method, external);
     onProgress?.(0.5);
     tracked = { ...toMelody(raw, tempo, { inKey: s.inKey, findSpeed: s.findSpeed }), raw };
     // Enough notes for the length of the recording: done.

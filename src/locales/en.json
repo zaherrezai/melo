@@ -760,5 +760,11 @@
   "tune.inKeyHint": "A note sung between two notes goes to the one that fits the tune.",
   "tune.findSpeed": "Find my speed",
   "tune.findSpeedHint": "Lays the notes on the speed you hummed at, so the rhythm stays as you sang it.",
-  "tune.speedDiff": "You hummed at speed {mine}; the song is at {song}."
+  "tune.speedDiff": "You hummed at speed {mine}; the song is at {song}.",
+  "tune.exact": "Most exact (slower)",
+  "tune.exactHint": "Uses a small trained listener for one voice. The first time it downloads about 3 MB.",
+  "beat.target": "Drum",
+  "beat.targetHint": "Which drum you make with your mouth. Auto finds kick, snare and hi-hat by their sound; pick one drum to put every hit on that row (the other drums play along while you record).",
+  "beat.targetAuto": "Auto",
+  "beat.summaryOne": "{n} hits on {drum}"
 }
