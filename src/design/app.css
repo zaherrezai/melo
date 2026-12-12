@@ -780,6 +780,7 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
   gap: var(--space-1);
 }
 .advanced__param .macro__input {
+  flex: none;
   width: 100%;
   max-width: none;
   min-width: 0;
@@ -1110,5 +1111,101 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
   }
   .tb-group[data-group='repeat'] .tb-text-btn {
     padding: 0 var(--space-1);
+  }
+}
+
+/* ---------- sound panel: categories, styles, packs ---------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.chip {
+  height: var(--chip-height);
+  padding: 0 var(--space-3);
+  border-radius: calc(var(--chip-height) / 2);
+  border: var(--border-width) solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip:hover {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+.chip.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+.sound__label {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--color-text-muted);
+}
+.sound__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+.link-btn .icon {
+  width: 14px;
+  height: 14px;
+}
+.pack-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.pack {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-2);
+}
+.pack__icon {
+  color: var(--color-text-muted);
+  flex: none;
+}
+.pack__text {
+  flex: 1;
+  min-width: 0;
+}
+.pack__name {
+  font-weight: 600;
+}
+.pack__desc {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-label);
+  color: var(--color-text-muted);
+}
+.pack__actions {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+}
+@media (min-width: 900px) {
+  .panel--wide {
+    grid-column: 1 / -1;
   }
 }

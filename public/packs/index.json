@@ -1,0 +1,49 @@
+{
+  "packs": [
+    {
+      "id": "guitars",
+      "file": "guitars.json",
+      "name": {
+        "en": "Guitars",
+        "fa": "گیتارها"
+      },
+      "description": {
+        "en": "Acoustic, electric and nylon-string guitar recordings.",
+        "fa": "صدای ضبط‌شده‌ی گیتار آکوستیک، الکتریک و کلاسیک (نایلونی)."
+      },
+      "license": "CC BY 3.0",
+      "sizeKb": 2297,
+      "sounds": 3
+    },
+    {
+      "id": "bass-strings",
+      "file": "bass-strings.json",
+      "name": {
+        "en": "Bass & strings",
+        "fa": "بیس و زهی‌ها"
+      },
+      "description": {
+        "en": "Electric bass, cello, violin and harp recordings.",
+        "fa": "صدای ضبط‌شده‌ی بیس الکتریک، ویولنسل، ویولن و چنگ."
+      },
+      "license": "CC BY 3.0",
+      "sizeKb": 2814,
+      "sounds": 4
+    },
+    {
+      "id": "winds-mallets",
+      "file": "winds-mallets.json",
+      "name": {
+        "en": "Winds & mallets",
+        "fa": "بادی و مالت"
+      },
+      "description": {
+        "en": "Saxophone, trumpet and xylophone recordings.",
+        "fa": "صدای ضبط‌شده‌ی ساکسیفون، ترومپت و زایلوفون."
+      },
+      "license": "CC BY 3.0",
+      "sizeKb": 1280,
+      "sounds": 3
+    }
+  ]
+}

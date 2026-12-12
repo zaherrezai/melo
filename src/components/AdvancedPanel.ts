@@ -5,7 +5,8 @@ import type { MeloPlugin } from '../audio/plugins/types';
 import { fromUnit, toUnit } from '../audio/plugins/types';
 
 export interface AdvancedSection {
-  plugin: MeloPlugin;
+  /** A plugin, or anything shaped like one (the sound's own settings use this too). */
+  plugin: Pick<MeloPlugin, 'id' | 'name' | 'techName' | 'params'>;
   get: (paramId: string) => number;
   set: (paramId: string, value: number) => void;
 }

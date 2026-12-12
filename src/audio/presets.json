@@ -7,7 +7,9 @@
       "glide": {
         "oscillator": "triangle"
       },
-      "volume": -4
+      "volume": -4,
+      "category": "keys",
+      "samples": "piano"
     },
     {
       "id": "softKeys",
@@ -38,11 +40,12 @@
       "glide": {
         "oscillator": "sine"
       },
-      "volume": -10
+      "volume": 2,
+      "category": "keys"
     },
     {
       "id": "pluck",
-      "icon": "pluck",
+      "icon": "guitar",
       "kind": "pluck",
       "options": {
         "attackNoise": 1.2,
@@ -52,7 +55,8 @@
       "glide": {
         "oscillator": "triangle"
       },
-      "volume": -2
+      "volume": -2,
+      "category": "guitar"
     },
     {
       "id": "bass",
@@ -85,7 +89,8 @@
       "glide": {
         "oscillator": "sawtooth"
       },
-      "volume": -10
+      "volume": -10,
+      "category": "bass"
     },
     {
       "id": "subBass",
@@ -105,7 +110,8 @@
       "glide": {
         "oscillator": "sine"
       },
-      "volume": -6
+      "volume": -10,
+      "category": "bass"
     },
     {
       "id": "pad",
@@ -127,7 +133,8 @@
       "glide": {
         "oscillator": "sawtooth"
       },
-      "volume": -18
+      "volume": -7,
+      "category": "synth"
     },
     {
       "id": "strings",
@@ -149,7 +156,8 @@
       "glide": {
         "oscillator": "sawtooth"
       },
-      "volume": -18
+      "volume": -6,
+      "category": "synth"
     },
     {
       "id": "bell",
@@ -180,7 +188,8 @@
       "glide": {
         "oscillator": "sine"
       },
-      "volume": -14
+      "volume": 2,
+      "category": "other"
     },
     {
       "id": "organ",
@@ -208,7 +217,8 @@
       "glide": {
         "oscillator": "square"
       },
-      "volume": -14
+      "volume": -9,
+      "category": "keys"
     },
     {
       "id": "flute",
@@ -228,7 +238,8 @@
       "glide": {
         "oscillator": "sine"
       },
-      "volume": -8
+      "volume": -8,
+      "category": "winds"
     },
     {
       "id": "lead",
@@ -250,7 +261,8 @@
       "glide": {
         "oscillator": "square"
       },
-      "volume": -18
+      "volume": -6,
+      "category": "synth"
     },
     {
       "id": "musicBox",
@@ -270,7 +282,264 @@
       "glide": {
         "oscillator": "triangle"
       },
+      "volume": -6,
+      "category": "other"
+    },
+    {
+      "id": "softPiano",
+      "icon": "piano",
+      "kind": "sampler",
+      "samples": "piano",
+      "category": "keys",
+      "glide": {
+        "oscillator": "triangle"
+      },
+      "volume": -2,
+      "params": {
+        "brightness": 2200,
+        "release": 1.8,
+        "attack": 0.01
+      }
+    },
+    {
+      "id": "electricPiano",
+      "icon": "keys",
+      "kind": "fm",
+      "category": "keys",
+      "options": {
+        "harmonicity": 1,
+        "modulationIndex": 2.5,
+        "oscillator": {
+          "type": "sine"
+        },
+        "modulation": {
+          "type": "sine"
+        },
+        "envelope": {
+          "attack": 0.003,
+          "decay": 1.6,
+          "sustain": 0.25,
+          "release": 0.9
+        },
+        "modulationEnvelope": {
+          "attack": 0.002,
+          "decay": 0.5,
+          "sustain": 0.2,
+          "release": 0.6
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 3
+    },
+    {
+      "id": "pluckBass",
+      "icon": "bass",
+      "kind": "mono",
+      "category": "bass",
+      "options": {
+        "oscillator": {
+          "type": "square"
+        },
+        "filter": {
+          "Q": 1,
+          "type": "lowpass",
+          "rolloff": -24
+        },
+        "envelope": {
+          "attack": 0.005,
+          "decay": 0.25,
+          "sustain": 0.1,
+          "release": 0.2
+        },
+        "filterEnvelope": {
+          "attack": 0.002,
+          "decay": 0.15,
+          "sustain": 0.1,
+          "release": 0.2,
+          "baseFrequency": 150,
+          "octaves": 3.5
+        }
+      },
+      "glide": {
+        "oscillator": "square"
+      },
+      "volume": -10
+    },
+    {
+      "id": "wideBass",
+      "icon": "bass",
+      "kind": "synth",
+      "category": "bass",
+      "options": {
+        "oscillator": {
+          "type": "fatsawtooth",
+          "count": 3,
+          "spread": 25
+        },
+        "envelope": {
+          "attack": 0.01,
+          "decay": 0.3,
+          "sustain": 0.8,
+          "release": 0.3
+        }
+      },
+      "glide": {
+        "oscillator": "sawtooth"
+      },
+      "volume": -5,
+      "params": {
+        "brightness": 900
+      }
+    },
+    {
+      "id": "fmBass",
+      "icon": "bass",
+      "kind": "fm",
+      "category": "bass",
+      "options": {
+        "harmonicity": 0.5,
+        "modulationIndex": 5,
+        "oscillator": {
+          "type": "sine"
+        },
+        "modulation": {
+          "type": "square"
+        },
+        "envelope": {
+          "attack": 0.005,
+          "decay": 0.3,
+          "sustain": 0.4,
+          "release": 0.2
+        },
+        "modulationEnvelope": {
+          "attack": 0.005,
+          "decay": 0.2,
+          "sustain": 0.2,
+          "release": 0.2
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 2
+    },
+    {
+      "id": "boomBass",
+      "icon": "bass",
+      "kind": "membrane",
+      "category": "bass",
+      "options": {
+        "pitchDecay": 0.06,
+        "octaves": 2.5,
+        "envelope": {
+          "attack": 0.002,
+          "decay": 0.9,
+          "sustain": 0.2,
+          "release": 0.6
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
       "volume": -6
+    },
+    {
+      "id": "brass",
+      "icon": "brass",
+      "kind": "synth",
+      "category": "winds",
+      "options": {
+        "oscillator": {
+          "type": "fatsawtooth",
+          "count": 2,
+          "spread": 14
+        },
+        "envelope": {
+          "attack": 0.06,
+          "decay": 0.2,
+          "sustain": 0.8,
+          "release": 0.25
+        }
+      },
+      "glide": {
+        "oscillator": "sawtooth"
+      },
+      "volume": -3,
+      "params": {
+        "brightness": 3200
+      }
+    },
+    {
+      "id": "chip",
+      "icon": "lead",
+      "kind": "synth",
+      "category": "synth",
+      "options": {
+        "oscillator": {
+          "type": "pulse",
+          "width": 0.25
+        },
+        "envelope": {
+          "attack": 0.001,
+          "decay": 0.1,
+          "sustain": 0.6,
+          "release": 0.05
+        }
+      },
+      "glide": {
+        "oscillator": "square"
+      },
+      "volume": -11
+    },
+    {
+      "id": "mallet",
+      "icon": "musicBox",
+      "kind": "fm",
+      "category": "other",
+      "options": {
+        "harmonicity": 4,
+        "modulationIndex": 3,
+        "oscillator": {
+          "type": "sine"
+        },
+        "modulation": {
+          "type": "sine"
+        },
+        "envelope": {
+          "attack": 0.001,
+          "decay": 0.5,
+          "sustain": 0,
+          "release": 0.4
+        },
+        "modulationEnvelope": {
+          "attack": 0.001,
+          "decay": 0.15,
+          "sustain": 0,
+          "release": 0.1
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 4
+    },
+    {
+      "id": "steelGuitar",
+      "icon": "guitar",
+      "kind": "pluck",
+      "options": {
+        "attackNoise": 2,
+        "dampening": 6500,
+        "resonance": 0.97,
+        "release": 1.2
+      },
+      "glide": {
+        "oscillator": "triangle"
+      },
+      "volume": -2,
+      "category": "guitar"
     }
   ],
   "macros": {
@@ -335,5 +604,40 @@
     60,
     64,
     67
-  ]
+  ],
+  "sampleSets": {
+    "piano": {
+      "baseUrl": "samples/piano/",
+      "files": {
+        "A1": "A1.mp3",
+        "C1": "C1.mp3",
+        "D#1": "Ds1.mp3",
+        "F#1": "Fs1.mp3",
+        "A2": "A2.mp3",
+        "C2": "C2.mp3",
+        "D#2": "Ds2.mp3",
+        "F#2": "Fs2.mp3",
+        "A3": "A3.mp3",
+        "C3": "C3.mp3",
+        "D#3": "Ds3.mp3",
+        "F#3": "Fs3.mp3",
+        "A4": "A4.mp3",
+        "C4": "C4.mp3",
+        "D#4": "Ds4.mp3",
+        "F#4": "Fs4.mp3",
+        "A5": "A5.mp3",
+        "C5": "C5.mp3",
+        "D#5": "Ds5.mp3",
+        "F#5": "Fs5.mp3",
+        "A6": "A6.mp3",
+        "C6": "C6.mp3",
+        "D#6": "Ds6.mp3",
+        "F#6": "Fs6.mp3",
+        "A7": "A7.mp3",
+        "C7": "C7.mp3",
+        "D#7": "Ds7.mp3",
+        "F#7": "Fs7.mp3"
+      }
+    }
+  }
 }

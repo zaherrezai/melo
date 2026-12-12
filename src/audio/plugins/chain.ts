@@ -12,7 +12,7 @@ export class PluginChain {
   readonly input = new Tone.Gain(1);
   readonly output = new Tone.Gain(1);
   private running: { slot: PluginSlot; inst: PluginInstance }[] = [];
-  private shape = '';
+  private shape: string | null = null; // null = not wired yet (an empty chain must still connect input -> output)
 
   constructor(slots: PluginSlot[] = []) {
     this.update(slots);

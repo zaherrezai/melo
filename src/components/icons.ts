@@ -41,6 +41,10 @@ const paths: Record<string, string> = {
   flute: '<path d="M3 15L15 3l6 6L9 21z"/><circle cx="11" cy="11" r="1" fill="currentColor"/><circle cx="14" cy="8" r="1" fill="currentColor"/>',
   lead: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
   musicBox: '<rect x="4" y="9" width="16" height="11" rx="2"/><path d="M4 9l4-5h8l4 5"/><circle cx="12" cy="14.5" r="2"/>',
+  guitar: '<circle cx="9" cy="15" r="5"/><path d="M12.5 11.5L20 4"/><path d="M18 3l3 3"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/>',
+  brass: '<path d="M3 10v4h4l6 5V5L7 10z"/><path d="M13 9h5l3-3v12l-3-3h-5"/>',
+  violin: '<path d="M12 3v4"/><path d="M9 7h6c0 2-1.5 3-1.5 4s2.5 1.5 2.5 4.5S14 21 12 21s-4-2.5-4-5.5S10.5 12 10.5 11 9 9 9 7z"/><path d="M4 20L20 8"/>',
+  package: '<path d="M21 8l-9-5-9 5 9 5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
 };
 
 export function icon(name: string): string {

@@ -7,7 +7,11 @@ import { PitchGroup } from '../../components/PitchGroup';
 import { toast } from '../../components/Toast';
 import { t, type TextKey } from '../../i18n';
 import { engine } from '../../audio/engine';
-import { PRESETS } from '../../audio/instruments';
+import { getSound, listSounds, soundParamsFor, soundParamValue, SOUND_CATEGORIES, type SoundCategory } from '../../audio/instruments';
+import { isPresetActive, presetsFor } from '../../audio/soundPresets';
+import { onPacksChanged } from '../../audio/packs';
+import { categoryName, soundName, soundPresetName } from '../../i18n/names';
+import { icon as iconSvg } from '../../components/icons';
 import presets from '../../audio/presets.json';
 import { startRecording, type Recording } from '../../detection/recorder';
 import { store, newPattern } from '../../state/store';
@@ -146,7 +150,9 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
 
   const toolbarHost = h('div', { class: 'page__bar' });
   const statusHost = h('div', { class: 'studio__status' });
-  const soundHost = h('div', { class: 'preset-grid' });
+  const soundHost = h('div', { class: 'stack' });
+  const stylesHost = h('div', { class: 'chips' });
+  let soundCategory: SoundCategory | 'all' = 'all';
   const effectsHost = h('div', { class: 'stack' });
   const hintHost = h('p', { class: 'hint' });
 
@@ -285,7 +291,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     store.update((p) => {
       const copy = structuredClone(d);
       if (existing) {
-        Object.assign(existing, { notes: copy.notes, bars: copy.bars, presetId: copy.presetId, effects: copy.effects });
+        Object.assign(existing, { notes: copy.notes, bars: copy.bars, presetId: copy.presetId, soundParams: copy.soundParams, effects: copy.effects });
         // Clips share these notes, so their length follows the clip.
         p.clips.filter((c) => c.patternId === existing.id).forEach((c) => (c.length = copy.bars));
       } else {
@@ -305,7 +311,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     const pattern = save(false, true);
     if (!pattern) return;
     const p = store.project;
-    const wantKind = pattern.presetId === 'bass' || pattern.presetId === 'subBass' ? 'bass' : 'melody';
+    const wantKind = getSound(pattern.presetId).category === 'bass' ? 'bass' : 'melody';
     const index = Math.max(0, p.tracks.findIndex((tr) => tr.kind === wantKind));
     const track = p.tracks[index];
     if (!track) return;
@@ -323,7 +329,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     cursor = 0;
     store.update((p) => {
       const keep = p.draft;
-      p.draft = { ...newPattern(), presetId: keep.presetId, effects: { ...keep.effects }, plugins: structuredClone(keep.plugins ?? []) };
+      p.draft = { ...newPattern(), presetId: keep.presetId, soundParams: keep.soundParams && { ...keep.soundParams }, effects: { ...keep.effects }, plugins: structuredClone(keep.plugins ?? []) };
       p.draftSourceId = null;
     });
     lastSnap = snap();
@@ -413,17 +419,102 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
   }
 
   function renderSound() {
-    const selected = draft().presetId;
-    soundHost.replaceChildren(
-      ...PRESETS.map((preset) =>
-        PresetCard({
-          name: t(`preset.${preset.id}` as TextKey),
-          icon: preset.icon,
-          selected: preset.id === selected,
-          onSelect: () => store.update(() => (draft().presetId = preset.id)),
-          onPreview: () => void engine.previewPreset(preset.id),
+    const d = draft();
+    const all = listSounds();
+    const used = SOUND_CATEGORIES.filter((c) => all.some((x) => x.category === c));
+    if (soundCategory !== 'all' && !used.includes(soundCategory)) soundCategory = 'all';
+    const chip = (label: string, active: boolean, onClick: () => void) =>
+      h('button', { type: 'button', class: `chip${active ? ' is-active' : ''}`, 'aria-pressed': String(active), onClick }, label);
+
+    const categories = h(
+      'div',
+      { class: 'chips', role: 'group', 'aria-label': t('studio.soundKinds') },
+      (['all', ...used] as const).map((c) =>
+        chip(categoryName(c), soundCategory === c, () => {
+          soundCategory = c;
+          renderSound();
         }),
       ),
+    );
+    const grid = h(
+      'div',
+      { class: 'preset-grid' },
+      all
+        .filter((x) => soundCategory === 'all' || x.category === soundCategory)
+        .map((sound) =>
+          PresetCard({
+            name: soundName(sound),
+            icon: sound.icon,
+            selected: sound.id === d.presetId,
+            onSelect: () =>
+              store.update(() => {
+                if (draft().presetId !== sound.id) delete draft().soundParams; // styles belong to one sound
+                draft().presetId = sound.id;
+              }),
+            onPreview: () => void engine.previewPreset(sound.id),
+          }),
+        ),
+    );
+
+    const sound = getSound(d.presetId);
+    const adv = AdvancedPanel(
+      [
+        {
+          plugin: { id: `sound:${sound.id}`, name: 'sound', techName: 'Envelope · Filter', params: soundParamsFor(sound) },
+          get: (id) => soundParamValue(sound, draft().soundParams, id),
+          set: (id, v) => {
+            (draft().soundParams ??= {})[id] = v;
+            renderStyles();
+            store.update(() => undefined, 'sound');
+          },
+        },
+      ],
+      () => {
+        delete draft().soundParams;
+        renderStyles();
+        store.update(() => undefined, 'sound');
+      },
+    );
+    const more = h(
+      'button',
+      { type: 'button', class: 'link-btn', onClick: () => store.setUi({ tab: 'settings' }) },
+      h('span', { html: iconSvg('package') }),
+      t('studio.moreSounds'),
+    );
+    renderStyles();
+    soundHost.replaceChildren(
+      categories,
+      grid,
+      h('p', { class: 'sound__label' }, t('studio.styles', { sound: soundName(sound) })),
+      stylesHost,
+      adv.el,
+      h('div', { class: 'sound__foot' }, more),
+    );
+  }
+
+  /** The ready-made styles of the chosen sound (Soft, Bright, Short...). */
+  function renderStyles() {
+    const d = draft();
+    stylesHost.replaceChildren(
+      ...presetsFor(d.presetId).map((preset) => {
+        const active = isPresetActive(preset, d.soundParams);
+        return h(
+          'button',
+          {
+            type: 'button',
+            class: `chip${active ? ' is-active' : ''}`,
+            'aria-pressed': String(active),
+            onClick: () => {
+              store.update(() => {
+                if (Object.keys(preset.params).length) draft().soundParams = { ...preset.params };
+                else delete draft().soundParams;
+              });
+              void engine.previewPreset(d.presetId);
+            },
+          },
+          soundPresetName(preset),
+        );
+      }),
     );
   }
 
@@ -450,6 +541,8 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     renderCursor();
     if (kind === 'project') renderEffects();
   });
+
+  const unsubPacks = onPacksChanged(() => renderSound());
 
   const unsubPos = engine.onPosition((beat, playing) => {
     renderCursor();
@@ -490,6 +583,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     dispose: () => {
       unsub();
       unsubPos();
+      unsubPacks();
       window.removeEventListener('keydown', onKeyboard);
       window.removeEventListener('keyup', onKeyboard);
       window.removeEventListener('keydown', onUndoKey);

@@ -9,6 +9,7 @@ import { engine } from '../../audio/engine';
 import { downloadBlob, exportMidi, exportWav } from '../../audio/export';
 import { listMicrophones, requestMicrophoneAccess } from '../../detection/recorder';
 import { store, newProject, isProject } from '../../state/store';
+import { PacksPanel } from './PacksPanel';
 
 export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose: () => void } {
   const micHost = h('div', { class: 'stack' });
@@ -110,6 +111,7 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
     onChange: (v) => changeTempo(v),
   });
 
+  const packs = PacksPanel();
   const el = h(
     'div',
     { class: 'page page--settings' },
@@ -117,6 +119,7 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
       'div',
       { class: 'page__content settings-grid' },
       Panel(t('settings.microphone'), [micHost]),
+      packs.el,
       Panel(t('settings.speed'), [speed]),
       Panel(t('settings.save'), [
         h('p', { class: 'hint' }, t('settings.autosave')),
@@ -151,5 +154,5 @@ export function SettingsPage(onLanguage: () => void): { el: HTMLElement; dispose
     ),
   );
   void renderMic();
-  return { el, dispose: () => undefined };
+  return { el, dispose: packs.dispose };
 }

@@ -13,8 +13,9 @@ src/
   design/      tokens.css (all sizes, colors, radius, fonts), app.css
   components/  Button, IconButton, Toolbar (+ToolbarGroup, menu), TransportBar, PitchGroup,
                Panel, MacroSlider, PresetCard, Toast, icons, dom helpers
-  audio/       engine.ts (only module that plays sound), instruments.ts, effects.ts,
-               export.ts (WAV + MIDI), presets.json (instruments + slider mappings)
+  audio/       engine.ts (only module that plays sound), instruments.ts (sound registry, sample sets,
+               Instrument), soundPresets.ts (styles), packs.ts (sound packs, IndexedDB), effects.ts,
+               export.ts (WAV + MIDI), presets.json (built-in sounds + slider mappings)
     plugins/   types.ts (MeloPlugin), registry.ts, builtin.ts, chain.ts (PluginChain),
                custom.ts (example of our own plugin), wam.ts (Web Audio Modules adapter, stub)
   detection/   pitchTrack.ts (YIN single-voice tracker, used first), basicPitch.ts (detectNotes;
@@ -22,10 +23,12 @@ src/
   features/
     studio/    PianoKeyboard, PianoRoll, StudioPage
     arrange/   Track, Clip, ArrangePage
-    settings/  SettingsPage
+    settings/  SettingsPage, PacksPanel
   models/      Note, Effects, Pattern, Clip, Track, Project
   state/       store.ts (project + UI state, autosave to localStorage)
-  i18n/        t() helper;  locales/en.json, locales/fa.json
+  i18n/        t() helper, names.ts (sound / style / pack names);  locales/en.json, locales/fa.json
+scripts/       build-packs.py (makes public/packs/*.json from sample MP3s, needs ffmpeg)
+public/packs/  index.json (packs offered in Settings) + one JSON file per pack
 ```
 UI code never imports `tone`; it calls `audio/engine.ts` / `audio/export.ts` only.
 
@@ -83,6 +86,27 @@ Clip {
 }
 ```
 Repeats (×2, ×4) are separate clips with the same `patternId`: notes are shared, slide and effects are per repeat.
+
+## Sounds, styles and sound packs
+
+- **Sound** (`SoundDef`, `audio/instruments.ts`): one card in Studio → Sound. Kinds: `sampler` (recordings),
+  `synth`, `fm`, `mono`, `pluck`, `membrane`. Each has a `category` (keys, bass, guitar, strings, winds,
+  synth, other) shown as chips above the cards. Built-in sounds live in `presets.json`; never hard-code a list in the UI,
+  always use `listSounds()` / `getSound()`, and `soundName()` for the label.
+- **Sound shape** (Advanced, closed by default): attack, decay, sustain, release, low-pass cutoff, detune,
+  volume — only those the kind supports (`soundParamsFor`). Values are saved per clip in
+  `Pattern.soundParams`; missing values fall back to the sound's own defaults.
+- **Styles** (`audio/soundPresets.ts`): named sets of sound-shape values (Soft, Bright, Short, Punchy…).
+  A style may be limited to categories or to one sound. Choosing one writes its values to `soundParams`.
+- **Signal**: `instrument → low-pass ("brightness") → volume → core effects → row slots → master slots`.
+  A clip with its own `soundParams` gets its own instrument when the song plays.
+- **Sound packs** (`audio/packs.ts`): one JSON file, `format: "melo-pack"`, `version: 1`, with `sampleSets`
+  (base64 MP3 per note; links to other sites are refused), `sounds` (SoundDef) and optional `presets` (styles).
+  Ids inside a pack become `<packId>:<id>`, so a pack can never replace a built-in sound. Installed packs are
+  stored in IndexedDB (db `melo`, store `packs`) and registered at start-up before the first render. If a pack is
+  removed, its clips play with the piano. To add a pack to the app: put the MP3s in a folder, add it to
+  `scripts/build-packs.py`, run it, and it is listed in Settings → Sound packs. Any `.json` pack can also be added
+  with "Add pack from file". Only use recordings with a free licence (CC0, CC BY) and fill in `license` and `credits`.
 
 ## Plugins (effects and, later, instruments)
 

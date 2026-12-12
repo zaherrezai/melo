@@ -16,6 +16,7 @@ import { ArrangePage } from './features/arrange/ArrangePage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { registerBuiltinPlugins, registerPlugin } from './audio/plugins';
 import { EXAMPLE_WIDEN } from './audio/plugins/custom';
+import { initPacks } from './audio/packs';
 
 
 // Plugins must be registered before any sound is built.
@@ -24,7 +25,6 @@ registerPlugin(EXAMPLE_WIDEN); // our own example plugin (src/audio/plugins/cust
 
 setLang(detectLang());
 engine.bind(() => store.project);
-void engine.preload();
 
 const root = document.getElementById('app')!;
 const transportHost = h('header', { class: 'app__top' });
@@ -82,4 +82,9 @@ window.addEventListener('keydown', (e) => {
   else void engine.play(mode);
 });
 
-rerenderAll();
+// Installed sound packs are registered first, so clips that use them get the right sound.
+// (Waits at most 1.5 s, so a slow or blocked browser storage never keeps the app from starting.)
+void Promise.race([initPacks(), new Promise((r) => setTimeout(r, 1500))]).finally(() => {
+  rerenderAll();
+  void engine.preload();
+});

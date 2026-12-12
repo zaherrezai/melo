@@ -1,20 +1,155 @@
 import * as Tone from 'tone';
 import presets from './presets.json';
+import type { PluginParam } from './plugins/types';
 
-export interface PresetDef {
+/**
+ * Sounds ("instruments"). Every card in the Sound panel is one SoundDef: built-in ones come
+ * from presets.json, more come from installed sound packs (audio/packs.ts). All of them are
+ * played through the same Instrument interface and share the same "Advanced" settings.
+ */
+
+export type SoundCategory = 'keys' | 'bass' | 'guitar' | 'strings' | 'winds' | 'synth' | 'other';
+export const SOUND_CATEGORIES: SoundCategory[] = ['keys', 'bass', 'guitar', 'strings', 'winds', 'synth', 'other'];
+
+export interface SoundDef {
   id: string;
   icon: string;
-  kind: 'sampler' | 'synth' | 'fm' | 'mono' | 'pluck';
+  category: SoundCategory;
+  kind: 'sampler' | 'synth' | 'fm' | 'mono' | 'pluck' | 'membrane';
   options?: Record<string, unknown>;
+  samples?: string; // sample set id (for kind "sampler")
   glide: { oscillator: string };
   volume: number;
+  params?: Record<string, number>; // default "Advanced" values for this sound
+  name?: { en: string; fa?: string }; // pack sounds carry their own names; built-ins use locales
+  packId?: string;
 }
 
-export const PRESETS: PresetDef[] = presets.instruments as PresetDef[];
+// ---------- registry ----------
 
-export function getPreset(id: string): PresetDef {
-  return PRESETS.find((p) => p.id === id) ?? PRESETS[0];
+const sounds = new Map<string, SoundDef>();
+export function registerSound(def: SoundDef): void {
+  sounds.set(def.id, def);
 }
+export function unregisterPackSounds(packId: string): void {
+  for (const [id, s] of sounds) if (s.packId === packId) sounds.delete(id);
+}
+export function listSounds(): SoundDef[] {
+  return [...sounds.values()];
+}
+export function getSound(id: string): SoundDef {
+  return sounds.get(id) ?? sounds.get('piano') ?? [...sounds.values()][0];
+}
+for (const def of presets.instruments as SoundDef[]) registerSound(def);
+
+// ---------- sample sets ----------
+
+interface SampleSet {
+  baseUrl?: string;
+  files: Record<string, string>; // note name -> file name, URL, or base64 mp3
+}
+const sampleSets = new Map<string, SampleSet>();
+const decoded = new Map<string, Promise<Record<string, AudioBuffer> | null>>();
+const ready = new Map<string, Record<string, AudioBuffer>>();
+
+export function registerSampleSet(id: string, set: SampleSet): void {
+  sampleSets.set(id, set);
+  decoded.delete(id);
+  ready.delete(id);
+}
+for (const [id, set] of Object.entries(presets.sampleSets)) registerSampleSet(id, set);
+
+function base64ToBytes(b64: string): ArrayBuffer {
+  const bin = atob(b64.replace(/^data:[^,]*,/, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+/** Loads and decodes a sample set once. Resolves false if it could not be loaded (a synth is used instead). */
+export function loadSampleSet(id: string): Promise<boolean> {
+  const set = sampleSets.get(id);
+  if (!set) return Promise.resolve(false);
+  let p = decoded.get(id);
+  if (!p) {
+    p = (async () => {
+      try {
+        const raw = Tone.getContext().rawContext as BaseAudioContext;
+        const entries = await Promise.all(
+          Object.entries(set.files).map(async ([note, src]) => {
+            // base64 can begin with "/", so only a base URL, http(s) or a .mp3 name counts as a file.
+            const isUrl = !!set.baseUrl || /^https?:/.test(src) || src.endsWith('.mp3');
+            const data = isUrl
+              ? await fetch(`${set.baseUrl ? `${import.meta.env.BASE_URL}${set.baseUrl}` : ''}${src}`).then((r) => {
+                  if (!r.ok) throw new Error(`${r.status} ${src}`);
+                  return r.arrayBuffer();
+                })
+              : base64ToBytes(src);
+            return [note, await raw.decodeAudioData(data)] as const;
+          }),
+        );
+        const map = Object.fromEntries(entries);
+        ready.set(id, map);
+        return map;
+      } catch (e) {
+        console.warn(`Samples "${id}" failed to load; using a synth instead.`, e);
+        decoded.delete(id);
+        return null;
+      }
+    })();
+    decoded.set(id, p);
+  }
+  return p.then((m) => !!m);
+}
+
+/** Makes sure every sample set used by these sounds is loaded. */
+export async function loadSounds(soundIds: Iterable<string>): Promise<void> {
+  const sets = new Set<string>();
+  for (const id of soundIds) {
+    const s = getSound(id);
+    if (s.kind === 'sampler' && s.samples) sets.add(s.samples);
+  }
+  await Promise.all([...sets].map(loadSampleSet));
+}
+
+/** True when the sound needs no samples, or its samples are decoded. */
+export function soundReady(soundId: string): boolean {
+  const s = getSound(soundId);
+  return s.kind !== 'sampler' || !s.samples || ready.has(s.samples);
+}
+
+// ---------- "Advanced" settings of a sound ----------
+
+export const SOUND_PARAMS: PluginParam[] = [
+  { id: 'attack', name: 'Attack', min: 0.001, max: 2, default: 0.01, unit: 's', curve: 'exp' },
+  { id: 'decay', name: 'Decay', min: 0.01, max: 4, default: 0.3, unit: 's', curve: 'exp' },
+  { id: 'sustain', name: 'Sustain', min: 0, max: 1, default: 0.7, unit: '%' },
+  { id: 'release', name: 'Release', min: 0.01, max: 5, default: 0.8, unit: 's', curve: 'exp' },
+  { id: 'brightness', name: 'Low-pass cutoff', min: 200, max: 18000, default: 18000, unit: 'Hz', curve: 'exp' },
+  { id: 'detune', name: 'Detune', min: -50, max: 50, default: 0, unit: 'cents' },
+  { id: 'volume', name: 'Volume', min: -24, max: 6, default: 0, unit: 'dB' },
+];
+
+/** Which Advanced settings a kind of sound supports. */
+export function soundParamsFor(sound: SoundDef): PluginParam[] {
+  const ids =
+    sound.kind === 'sampler' ? ['attack', 'release', 'brightness', 'volume']
+    : sound.kind === 'pluck' ? ['brightness', 'volume']
+    : ['attack', 'decay', 'sustain', 'release', 'brightness', 'detune', 'volume'];
+  return SOUND_PARAMS.filter((p) => ids.includes(p.id));
+}
+
+/** The value of one setting: the user's change, else the sound's own default, else its envelope, else generic. */
+export function soundParamValue(sound: SoundDef, user: Record<string, number> | undefined, id: string): number {
+  if (user?.[id] !== undefined) return user[id];
+  if (sound.params?.[id] !== undefined) return sound.params[id];
+  const env = (sound.options?.envelope ?? {}) as Record<string, number>;
+  if (env[id] !== undefined) return env[id];
+  if (sound.kind === 'sampler' && id === 'release') return 1;
+  return SOUND_PARAMS.find((p) => p.id === id)?.default ?? 0;
+}
+
+// ---------- playing ----------
 
 /** Everything the scheduler needs from a sound, independent of how it is made. */
 export interface Instrument {
@@ -23,66 +158,25 @@ export interface Instrument {
   release(midi: number, time: number): void;
   /** Plays one note that slides from one pitch to another (portamento). */
   glide(fromMidi: number, toMidi: number, time: number, durationSec: number, glideAtSec: number, glideSec: number, velocity: number): void;
+  setParams(params: Record<string, number> | undefined): void;
+  /** True when a sample sound is played by a synth stand-in because its samples were not loaded yet. */
+  readonly fallback?: boolean;
   releaseAll(): void;
   dispose(): void;
 }
 
-// ---- piano samples (loaded once, reused by every piano instance, also in offline rendering) ----
-
-const PIANO_NOTES = ['A', 'C', 'Ds', 'Fs'];
-const PIANO_OCTAVES = [1, 2, 3, 4, 5, 6, 7];
-let pianoBuffers: Tone.ToneAudioBuffers | null = null;
-let pianoLoad: Promise<boolean> | null = null;
-
-function pianoUrlMap(): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (const o of PIANO_OCTAVES) for (const n of PIANO_NOTES) map[`${n.replace('s', '#')}${o}`] = `${n}${o}.mp3`;
-  return map;
-}
-
-/** Loads the real piano recordings. Resolves false if they could not be loaded (a synth is used instead). */
-export function loadPianoSamples(): Promise<boolean> {
-  if (pianoLoad) return pianoLoad;
-  pianoLoad = new Promise<boolean>((resolve) => {
-    const buffers = new Tone.ToneAudioBuffers({
-      urls: pianoUrlMap(),
-      baseUrl: `${import.meta.env.BASE_URL}samples/piano/`,
-      onload: () => {
-        pianoBuffers = buffers;
-        resolve(true);
-      },
-      onerror: (e) => {
-        console.warn('Piano samples failed to load; using a synth fallback.', e);
-        resolve(false);
-      },
-    });
-  });
-  return pianoLoad;
-}
-
-function pianoSamplerUrls(): Record<string, AudioBuffer> {
-  const urls: Record<string, AudioBuffer> = {};
-  if (!pianoBuffers) return urls;
-  for (const key of Object.keys(pianoUrlMap())) {
-    const buf = pianoBuffers.get(key).get();
-    if (buf) urls[key] = buf;
-  }
-  return urls;
-}
-
 const midiToHz = (m: number) => Tone.Frequency(m, 'midi').toFrequency();
 
-// ---- factory ----
-
-export function createInstrument(presetId: string, destination: Tone.InputNode): Instrument {
-  const preset = getPreset(presetId);
-  const volume = new Tone.Volume(preset.volume).connect(destination);
+export function createInstrument(soundId: string, destination: Tone.InputNode, params?: Record<string, number>): Instrument {
+  const sound = getSound(soundId);
+  const volume = new Tone.Volume(sound.volume).connect(destination);
+  const tone = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0.5 }).connect(volume);
 
   const glideVoice = new Tone.Synth({
-    oscillator: { type: preset.glide.oscillator as 'sine' },
+    oscillator: { type: sound.glide.oscillator as 'sine' },
     envelope: { attack: 0.01, decay: 0.2, sustain: 0.8, release: 0.4 },
-  }).connect(volume);
-  glideVoice.volume.value = preset.kind === 'sampler' ? -6 : 0;
+  }).connect(tone);
+  glideVoice.volume.value = sound.kind === 'sampler' ? -6 : 0;
 
   const glide: Instrument['glide'] = (fromMidi, toMidi, time, durationSec, glideAtSec, glideSec, velocity) => {
     glideVoice.portamento = 0;
@@ -92,16 +186,25 @@ export function createInstrument(presetId: string, destination: Tone.InputNode):
     glideVoice.triggerRelease(time + durationSec);
   };
 
+  let applySource: (v: (id: string) => number) => void = () => undefined;
+  const setParams = (user: Record<string, number> | undefined) => {
+    const v = (id: string) => soundParamValue(sound, user, id);
+    tone.frequency.rampTo(v('brightness'), 0.05);
+    volume.volume.rampTo(sound.volume + v('volume'), 0.05);
+    applySource(v);
+  };
   const disposeCommon = () => {
     glideVoice.dispose();
+    tone.dispose();
     volume.dispose();
   };
 
-  if (preset.kind === 'pluck') {
-    const pool = Array.from({ length: 6 }, () => new Tone.PluckSynth(preset.options ?? {}).connect(volume));
+  if (sound.kind === 'pluck') {
+    const pool = Array.from({ length: 6 }, () => new Tone.PluckSynth(sound.options ?? {}).connect(tone));
     let next = 0;
     const active = new Map<number, Tone.PluckSynth>();
     const voice = () => pool[next++ % pool.length];
+    setParams(params);
     return {
       trigger: (m, d, t) => voice().triggerAttackRelease(midiToHz(m), d, t),
       attack: (m, t) => {
@@ -114,6 +217,7 @@ export function createInstrument(presetId: string, destination: Tone.InputNode):
         active.delete(m);
       },
       glide,
+      setParams,
       releaseAll: () => pool.forEach((v) => v.triggerRelease()),
       dispose: () => {
         pool.forEach((v) => v.dispose());
@@ -123,28 +227,43 @@ export function createInstrument(presetId: string, destination: Tone.InputNode):
   }
 
   let poly: Tone.PolySynth | Tone.Sampler;
-  if (preset.kind === 'sampler' && pianoBuffers) {
-    poly = new Tone.Sampler({ urls: pianoSamplerUrls(), release: 1 }).connect(volume);
-  } else if (preset.kind === 'sampler') {
-    // Fallback when samples are unavailable.
-    poly = new Tone.PolySynth(Tone.Synth, {
-      oscillator: { type: 'triangle' },
-      envelope: { attack: 0.005, decay: 0.8, sustain: 0.2, release: 0.8 },
-    }).connect(volume);
-  } else if (preset.kind === 'fm') {
-    poly = new Tone.PolySynth(Tone.FMSynth, preset.options as Partial<Tone.FMSynthOptions>).connect(volume);
-  } else if (preset.kind === 'mono') {
-    poly = new Tone.PolySynth(Tone.MonoSynth, preset.options as Partial<Tone.MonoSynthOptions>).connect(volume);
+  const samples = sound.kind === 'sampler' && sound.samples ? ready.get(sound.samples) : undefined;
+  if (samples) {
+    const sampler = new Tone.Sampler({ urls: samples, release: 1 }).connect(tone);
+    applySource = (v) => {
+      sampler.attack = v('attack');
+      sampler.release = v('release');
+    };
+    poly = sampler;
   } else {
-    poly = new Tone.PolySynth(Tone.Synth, preset.options as Partial<Tone.SynthOptions>).connect(volume);
+    let synth: Tone.PolySynth;
+    if (sound.kind === 'sampler') {
+      // Fallback while samples are missing.
+      synth = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: 0.005, decay: 0.8, sustain: 0.2, release: 0.8 } });
+    } else if (sound.kind === 'fm') synth = new Tone.PolySynth(Tone.FMSynth, sound.options as Partial<Tone.FMSynthOptions>);
+    else if (sound.kind === 'mono') synth = new Tone.PolySynth(Tone.MonoSynth, sound.options as Partial<Tone.MonoSynthOptions>);
+    else if (sound.kind === 'membrane') synth = new Tone.PolySynth(Tone.MembraneSynth, sound.options as Partial<Tone.MembraneSynthOptions>);
+    else synth = new Tone.PolySynth(Tone.Synth, sound.options as Partial<Tone.SynthOptions>);
+    synth.maxPolyphony = 24;
+    synth.connect(tone);
+    if (sound.kind !== 'sampler') {
+      applySource = (v) =>
+        synth.set({
+          detune: v('detune'),
+          envelope: { attack: v('attack'), decay: v('decay'), sustain: v('sustain'), release: v('release') },
+        } as Partial<Tone.SynthOptions>);
+    }
+    poly = synth;
   }
-  if (poly instanceof Tone.PolySynth) poly.maxPolyphony = 24;
+  setParams(params);
 
   return {
-    trigger: (m, d, t, v) => poly.triggerAttackRelease(midiToHz(m), d, t, v),
-    attack: (m, t, v) => poly.triggerAttack(midiToHz(m), t, v),
+    fallback: sound.kind === 'sampler' && !samples,
+    trigger: (m, d, t, vel) => poly.triggerAttackRelease(midiToHz(m), d, t, vel),
+    attack: (m, t, vel) => poly.triggerAttack(midiToHz(m), t, vel),
     release: (m, t) => poly.triggerRelease(midiToHz(m), t),
     glide,
+    setParams,
     releaseAll: () => {
       poly.releaseAll();
       glideVoice.triggerRelease();
