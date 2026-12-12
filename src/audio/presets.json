@@ -567,7 +567,7 @@
       "volume": 0,
       "options": {
         "sounds": {
-          "kick": "boom808",
+          "kick": "heavy808",
           "snare": "tight",
           "clap": "big",
           "cowbell": "electronic",
@@ -861,6 +861,37 @@
           "kick",
           "kick2"
         ]
+      }
+    },
+    {
+      "icon": "drums",
+      "category": "drums",
+      "kind": "drums",
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": 0,
+      "id": "drumsHard",
+      "options": {
+        "sounds": {
+          "kick": "hardEdm",
+          "snare": "tight",
+          "clap": "big",
+          "rim": "click",
+          "highTom": "electronic",
+          "midTom": "electronic",
+          "lowTom": "electronic"
+        },
+        "tune": {
+          "closedHat": 2,
+          "openHat": 1
+        },
+        "decay": {
+          "openHat": 0.7
+        },
+        "level": {
+          "kick": 2
+        }
       }
     },
     {
@@ -1262,6 +1293,101 @@
         "oscillator": "sawtooth"
       },
       "volume": -12
+    },
+    {
+      "id": "bass808",
+      "icon": "bass",
+      "kind": "synth",
+      "category": "bass",
+      "options": {
+        "oscillator": {
+          "type": "sine"
+        },
+        "envelope": {
+          "attack": 0.003,
+          "decay": 1.4,
+          "sustain": 0.35,
+          "release": 0.5
+        }
+      },
+      "glide": {
+        "oscillator": "sine"
+      },
+      "volume": -6,
+      "params": {
+        "subLevel": 0.7,
+        "punch": 0.75,
+        "drive": 0.35,
+        "lowBoost": 5
+      }
+    },
+    {
+      "id": "hardReese",
+      "icon": "bass",
+      "kind": "synth",
+      "category": "bass",
+      "options": {
+        "oscillator": {
+          "type": "fatsawtooth",
+          "count": 4,
+          "spread": 40
+        },
+        "envelope": {
+          "attack": 0.01,
+          "decay": 0.3,
+          "sustain": 0.9,
+          "release": 0.25
+        }
+      },
+      "glide": {
+        "oscillator": "sawtooth"
+      },
+      "volume": -14,
+      "params": {
+        "brightness": 1400,
+        "subLevel": 0.6,
+        "drive": 0.45,
+        "lowBoost": 4
+      }
+    },
+    {
+      "id": "growlBass",
+      "icon": "bass",
+      "kind": "fm",
+      "category": "bass",
+      "options": {
+        "harmonicity": 1,
+        "modulationIndex": 14,
+        "oscillator": {
+          "type": "sawtooth"
+        },
+        "modulation": {
+          "type": "square"
+        },
+        "envelope": {
+          "attack": 0.005,
+          "decay": 0.3,
+          "sustain": 0.8,
+          "release": 0.2
+        },
+        "modulationEnvelope": {
+          "attack": 0.01,
+          "decay": 0.35,
+          "sustain": 0.5,
+          "release": 0.2
+        }
+      },
+      "glide": {
+        "oscillator": "sawtooth"
+      },
+      "volume": -12,
+      "params": {
+        "brightness": 3000,
+        "subLevel": 0.5,
+        "drive": 0.55,
+        "filterEnv": 0.5,
+        "filterEnvTime": 0.25
+      }
     }
   ],
   "macros": {

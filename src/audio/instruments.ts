@@ -148,15 +148,22 @@ export const SOUND_PARAMS: PluginParam[] = [
   { id: 'glide', name: 'Glide', min: 0, max: 2, default: 0, unit: 's' },
   { id: 'filterEnv', name: 'Filter envelope', min: -1, max: 1, default: 0, unit: '%' },
   { id: 'filterEnvTime', name: 'Filter envelope time', min: 0.03, max: 4, default: 0.4, unit: 's', curve: 'exp' },
+  // "Bass" settings (round 14): a deep, heavy, strong low end for any melodic sound
+  { id: 'subLevel', name: 'Sub oscillator level', min: 0, max: 1, default: 0, unit: '%' },
+  { id: 'subOctave', name: 'Sub octave', min: -2, max: -1, default: -1, step: 1, unit: 'oct' },
+  { id: 'punch', name: 'Punch (sub pitch drop)', min: 0, max: 1, default: 0, unit: '%' },
+  { id: 'drive', name: 'Drive (saturation)', min: 0, max: 1, default: 0, unit: '%' },
+  { id: 'lowBoost', name: 'Low boost (shelf 90 Hz)', min: 0, max: 15, default: 0, unit: 'dB' },
 ];
 
 /** The "Synth" settings and which kinds of sound have them. */
-export const SYNTH_PARAM_IDS = ['unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'glide', 'filterEnv', 'filterEnvTime'] as const;
+export const SYNTH_PARAM_IDS = ['unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'glide', 'filterEnv', 'filterEnvTime', 'subLevel', 'subOctave', 'punch', 'drive', 'lowBoost'] as const;
+const BASS_IDS = ['subLevel', 'subOctave', 'punch', 'drive', 'lowBoost'];
 export function synthParamsFor(sound: SoundDef): PluginParam[] {
   const ids: string[] =
     sound.kind === 'drums' || sound.kind === 'fx' ? []
-    : sound.kind === 'pluck' ? ['spread', 'filterEnv', 'filterEnvTime']
-    : sound.kind === 'sampler' || sound.kind === 'membrane' ? ['unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'filterEnv', 'filterEnvTime']
+    : sound.kind === 'pluck' ? ['spread', 'filterEnv', 'filterEnvTime', 'drive', 'lowBoost']
+    : sound.kind === 'sampler' || sound.kind === 'membrane' ? ['unison', 'unisonDetune', 'spread', 'octave', 'layerMix', 'filterEnv', 'filterEnvTime', ...BASS_IDS]
     : [...SYNTH_PARAM_IDS];
   return SOUND_PARAMS.filter((p) => ids.includes(p.id));
 }
@@ -332,15 +339,69 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
       if (prev !== ctx) Tone.setContext(prev);
     }
   };
-  let chorus: Tone.Chorus | null = null; // made only once Stereo spread is used
+  // After the volume: [drive] -> [low boost] -> [stereo spread], each made only once it is used
+  let chorus: Tone.Chorus | null = null;
+  let drive: DriveStage | null = null;
+  let lowShelf: Tone.Filter | null = null;
+  const rewire = () => {
+    volume.disconnect();
+    const parts: Tone.InputNode[] = [];
+    if (drive) parts.push(drive.input);
+    if (lowShelf) parts.push(lowShelf);
+    if (chorus) parts.push(chorus);
+    let from: Tone.ToneAudioNode = volume;
+    for (const p of parts) {
+      from.connect(p);
+      from = p === drive?.input ? drive.output : (p as Tone.ToneAudioNode);
+    }
+    from.connect(destination);
+  };
   const applySpread = () => {
     const sp = value('spread');
-    if (!chorus && sp > 0.001) {
-      chorus = guarded(() => new Tone.Chorus({ frequency: 0.6, delayTime: 4, depth: 0.4, spread: 180, wet: 0 }).start());
-      volume.disconnect();
-      volume.chain(chorus, destination);
-    }
+    const dr = value('drive');
+    const lb = value('lowBoost');
+    let changed = false;
+    if (!chorus && sp > 0.001) ((chorus = guarded(() => new Tone.Chorus({ frequency: 0.6, delayTime: 4, depth: 0.4, spread: 180, wet: 0 }).start())), (changed = true));
+    if (!drive && dr > 0.001) ((drive = guarded(() => new DriveStage())), (changed = true));
+    if (!lowShelf && lb > 0.05) ((lowShelf = guarded(() => new Tone.Filter({ type: 'lowshelf', frequency: 90, gain: 0 }))), (changed = true));
+    if (changed) rewire();
     chorus?.wet.rampTo(Math.min(1, sp), 0.05);
+    if (drive) {
+      drive.setMix(Math.min(1, dr * 1.4));
+      drive.setDrive(0.15 + 0.85 * dr);
+      drive.setTone(2500 + 9000 * (1 - dr));
+    }
+    lowShelf?.gain.rampTo(lb, 0.05);
+  };
+
+  // Sub oscillator: a sine one or two octaves under each note; "punch" drops its pitch quickly like an 808
+  let subs: Tone.Synth[] | null = null;
+  let subNext = 0;
+  const subHeld = new Map<number, Tone.Synth>();
+  const subVoice = () => {
+    if (!subs) subs = guarded(() => Array.from({ length: 6 }, () => new Tone.Synth({ oscillator: { type: 'sine' } }).connect(tone)));
+    const v = subs[subNext++ % subs.length];
+    v.envelope.attack = Math.max(0.003, value('attack'));
+    v.envelope.decay = value('decay');
+    v.envelope.sustain = value('sustain');
+    v.envelope.release = Math.min(2, value('release'));
+    v.volume.value = -4;
+    return v;
+  };
+  const subStart = (m: number, t: number, vel: number, dur?: number) => {
+    const lvl = value('subLevel');
+    if (lvl < 0.01) return;
+    const f = midiToHz(m) * Math.pow(2, Math.round(value('subOctave')));
+    const v = subVoice();
+    const punch = value('punch');
+    v.triggerAttack(f * (punch > 0.01 ? Math.pow(2, punch * 2) : 1), t, vel * lvl);
+    if (punch > 0.01) v.frequency.exponentialRampToValueAtTime(f, t + 0.03 + punch * 0.05);
+    if (dur !== undefined) v.triggerRelease(t + dur);
+    else subHeld.set(m, v);
+  };
+  const subStop = (m: number, t: number) => {
+    subHeld.get(m)?.triggerRelease(t);
+    subHeld.delete(m);
   };
   /** Filter envelope: + starts bright and closes (pluck, wah), − starts dark and opens (swell). */
   const filterEnv = (t: number) => {
@@ -387,6 +448,9 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
   const disposeCommon = () => {
     glideVoice.dispose();
     chorus?.dispose();
+    drive?.dispose();
+    lowShelf?.dispose();
+    subs?.forEach((v) => v.dispose());
     disposeChain();
   };
 
@@ -497,17 +561,20 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     fallback: sound.kind === 'sampler' && !samples,
     trigger: (m, d, t, vel) => {
       filterEnv(t);
+      subStart(m, t, vel, d);
       if (gliding()) return monoVoice().triggerAttackRelease(midiToHz(m), d, t, vel);
       for (const [f, v] of layerVoices(m, vel)) poly.triggerAttackRelease(f, d, t, v);
     },
     attack: (m, t, vel) => {
       filterEnv(t);
+      subStart(m, t, vel);
       if (gliding()) return void monoVoice().triggerAttack(midiToHz(m), t, vel);
       const voices = layerVoices(m, vel);
       held.set(m, voices.map(([f]) => f));
       for (const [f, v] of voices) poly.triggerAttack(f, t, v);
     },
     release: (m, t) => {
+      subStop(m, t);
       if (mono && gliding()) mono.triggerRelease(t);
       for (const f of held.get(m) ?? [midiToHz(m)]) poly.triggerRelease(f, t);
       held.delete(m);
@@ -518,6 +585,8 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
     releaseAll: () => {
       poly.releaseAll();
       mono?.triggerRelease();
+      subs?.forEach((v) => v.triggerRelease());
+      subHeld.clear();
       held.clear();
       glideVoice.triggerRelease();
     },

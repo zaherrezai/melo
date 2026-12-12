@@ -80,7 +80,7 @@ const fmt = (p: PluginParam, v: number) =>
   : p.step === 1 && !p.unit ? String(Math.round(v))
   : format(v, p.unit);
 
-const SHORT: Record<string, string> = { unisonDetune: 'Detune', spread: 'Spread', layerMix: 'Mix', filterEnvTime: 'Time' };
+const SHORT: Record<string, string> = { unisonDetune: 'Detune', spread: 'Spread', layerMix: 'Mix', filterEnvTime: 'Time', subOctave: 'Octave', lowBoost: 'Low boost' };
 
 /** Upright columns for any settings (the sound's own "Synth" settings use this). */
 export function ParamColumns(cols: ParamColumn[], get: (id: string) => number, set: (id: string, v: number | undefined) => void, onChange: (live: boolean) => void): HTMLElement {

@@ -88,9 +88,9 @@ function applyZoom(z: Zoom) {
 }
 
 /** What "Listen in a loop" plays with the Studio sound. */
-type ListenSource = 'whole' | 'marked' | 'oneNote' | 'chord' | 'arp' | 'bassLine' | 'beat';
+type ListenSource = 'whole' | 'marked' | 'oneNote' | 'chord' | 'arp' | 'bassLine' | 'beat' | 'hit';
 const MELODY_SOURCES: ListenSource[] = ['whole', 'marked', 'oneNote', 'chord', 'arp', 'bassLine'];
-const DRUM_SOURCES: ListenSource[] = ['whole', 'beat'];
+const DRUM_SOURCES: ListenSource[] = ['whole', 'hit', 'beat'];
 type PhraseNote = Audition['notes'][number];
 const phrase = (root: number, steps: [number, number, number][]): PhraseNote[] =>
   steps.map(([semi, start, duration]) => ({ pitch: root + semi, start, duration, velocity: 0.8 }));
@@ -1163,6 +1163,19 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
           });
         return { notes, lengthBeats: end - start }; // an empty part plays silence, which is still a loop
       }
+      case 'hit': {
+        // The picked drum (or the kick) on every beat, to hear its sound change while shaping it
+        const lane = DRUM_LANES.find((l) => l.id === drumLaneId) ?? DRUM_LANES.find((l) => l.id === 'kick')!;
+        return { notes: [0, 1, 2, 3].map((b) => ({ pitch: lane.pitch, start: b, duration: 0.25, velocity: 0.9 })), lengthBeats: BEATS_PER_BAR };
+      }
+      case 'oneNote': {
+        // One of the clip's own notes (the one used most), repeated, else a plain middle note
+        const count = new Map<number, number>();
+        for (const n of d.notes) count.set(n.pitch, (count.get(n.pitch) ?? 0) + 1);
+        const own = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+        const root = own ?? (getSound(d.presetId).category === 'bass' ? 36 : 60);
+        return { notes: [{ pitch: root, start: 0, duration: 1.5, velocity: 0.8 }, { pitch: root, start: 2, duration: 1.5, velocity: 0.8 }], lengthBeats: BEATS_PER_BAR };
+      }
       case 'beat': {
         const rock = BEATS.find((b) => b.id === 'rock') ?? BEATS[0];
         return { notes: beatNotes(rock, 0), lengthBeats: BEATS_PER_BAR };
@@ -1202,7 +1215,28 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
 
   /** The Listen / Stop button lives in its own host so starting a loop does not redraw the sliders. */
   const listenBtnHost = h('span', { class: 'listen__btn' });
+  /** Bottom bar: one note (or the picked drum) repeats, so every change of the sound is heard at once. */
+  const auditionHost = h('div', { class: 'audition' });
+  function renderAudition() {
+    const repeating = engine.isListening && (listenSource === 'oneNote' || listenSource === 'hit');
+    auditionHost.replaceChildren(
+      Button({
+        label: repeating ? t('audition.stop') : drums() ? t('audition.hit') : t('audition.note'),
+        icon: repeating ? 'pause' : 'play',
+        variant: repeating ? 'primary' : 'subtle',
+        onClick: () => {
+          if (repeating) return engine.pause();
+          listenSource = drums() ? 'hit' : 'oneNote';
+          renderPalette();
+          startListening();
+        },
+      }),
+      h('span', { class: 'hint' }, t('audition.hint')),
+    );
+  }
+
   function renderListenButton() {
+    renderAudition();
     const listening = engine.isListening;
     listenBtnHost.replaceChildren(
       Button({
@@ -1264,7 +1298,9 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         buttons: [listenBtnHost],
         hint: t('effects.hint', { add: t('plugins.add') }),
       }),
+      auditionHost,
     );
+    renderAudition();
   }
 
   /** The sound's "Synth" settings (unison, octave layer, glide, filter sweep) as upright columns. */
@@ -1278,6 +1314,9 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
         { key: 'layers', params: pick('octave', 'layerMix') },
         { key: 'filter', params: pick('filterEnv', 'filterEnvTime') },
         { key: 'glide', params: pick('glide') },
+        { key: 'bass', params: pick('subLevel', 'subOctave', 'lowBoost') },
+        { key: 'punch', params: pick('punch') },
+        { key: 'drive', params: pick('drive') },
       ],
       get: (id: string) => soundParamValue(sound, draft().soundParams, id),
       set: (id: string, v: number | undefined) => {

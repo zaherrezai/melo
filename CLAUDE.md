@@ -306,3 +306,8 @@ VST/AU plugins cannot run in a browser at all.
 ## Round 13 (Dec 12 2026)
 - Synth settings (SOUND_PARAMS unison 1-16, unisonDetune 0-50 ct, spread, octave -2..+2, layerMix, glide 0-2 s, filterEnv ±100%, filterEnvTime): instruments.ts. Unison and the octave layer are extra triggered voices (frequencies), so they work on samples too; spread = lazy stereo Chorus after volume; filterEnv sweeps the shared tone filter per note; glide = one lazy mono voice with portamento (synth/fm/mono kinds only). synthParamsFor(sound) says which apply. Studio shows them as a "Synth" row of upright columns (ParamColumns in EffectColumns.ts).
 - Row volume = slider in the row header (Track.ts onVolume); clip volume = draggable gain line on the clip (attachClipGain in Clip.ts, double-click = 0 dB). Both were removed from the settings panels below.
+
+## Round 14 (Dec 12 2026)
+- Bass settings in SOUND_PARAMS: subLevel/subOctave (sine sub voices pool, lazy), punch (sub pitch drop), drive (DriveStage after volume), lowBoost (lowshelf 90 Hz); output chain volume -> [drive] -> [lowShelf] -> [chorus] rebuilt by rewire(). New sounds bass808, hardReese, growlBass; kit drumsHard; kick variants hardEdm, heavy808, dirty808; membrane drive now DriveStage.
+- Studio bottom "audition" bar: repeats one note (most used pitch of the clip) or the picked drum (listen source hit).
+- Layout: effects row full width, then Synth and Extra effects side by side; row volume slider kept inside the header.

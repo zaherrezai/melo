@@ -101,7 +101,15 @@ const membrane = (hz: number, o: { pitchDecay: number; octaves: number; decay: n
   make(out, (keep) => {
     let dest: Tone.InputNode = out;
     if (o.lowpass) dest = keep(new Tone.Filter(o.lowpass, 'lowpass')).connect(out);
-    if (o.drive) dest = keep(new Tone.Distortion({ distortion: o.drive, oversample: '2x' })).connect(dest as Tone.ToneAudioNode);
+    if (o.drive) {
+      // a real drive (tanh), not the old radio-like distortion
+      const d = keep(new DriveStage(o.drive > 0.6));
+      d.setDrive(o.drive);
+      d.setTone(o.lowpass ?? 9000);
+      d.setLevelDb(-2);
+      d.output.connect(dest);
+      dest = d.input;
+    }
     const body = keep(new Tone.MembraneSynth({ pitchDecay: o.pitchDecay, octaves: o.octaves, envelope: env(o.decay) })).connect(dest);
     body.volume.value = o.db;
     let click: Tone.NoiseSynth | null = null;
@@ -258,6 +266,10 @@ export const DRUM_VARIANTS: Record<string, Record<string, Recipe>> = {
     punchy: membrane(50, { pitchDecay: 0.02, octaves: 6, decay: 0.45, db: -8, drive: 0.35, click: -16 }),
     lofi: membrane(55, { pitchDecay: 0.04, octaves: 4, decay: 0.3, db: -3, lowpass: 900 }),
     deep: membrane(36, { pitchDecay: 0.16, octaves: 3, decay: 1.7, db: -3 }),
+    // heavy modern kicks (round 14): hard EDM, long 808, distorted 808
+    hardEdm: membrane(52, { pitchDecay: 0.03, octaves: 7, decay: 0.5, db: -6, drive: 0.8, click: -12 }),
+    heavy808: membrane(38, { pitchDecay: 0.12, octaves: 5, decay: 2.2, db: -3, drive: 0.45 }),
+    dirty808: membrane(40, { pitchDecay: 0.08, octaves: 6, decay: 1.6, db: -5, drive: 0.9, lowpass: 5000 }),
   },
   snare: {
     real: sample('snare'),

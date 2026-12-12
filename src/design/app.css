@@ -2692,3 +2692,62 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 .clip:not(.clip--library) {
   position: relative;
 }
+.audition {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}
+.audition .hint {
+  margin: 0;
+  font-size: 11px;
+}
+/* round 14: row volume stays inside its header; effects, Synth and Extra effects side by side */
+.track__vol {
+  flex: 1 1 auto;
+  width: calc(100% - 20px);
+  max-width: calc(100% - 20px);
+  min-width: 0;
+  margin: 0 4px 0 12px;
+}
+.track__header {
+  overflow: hidden;
+}
+.clip:not(.clip--library) {
+  overflow: hidden;
+}
+.shaper__fx {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 12px;
+  row-gap: 8px;
+}
+.shaper__fx > .slots,
+.shaper__fx > .plugin-slots,
+.shaper__fx > :last-child:not(.fxcols):not(.shaper__synth) {
+  flex: 1 1 200px;
+  min-width: 180px;
+}
+.shaper__fx > .fxcols:first-child {
+  flex-basis: 100%;
+}
+.shaper__fx > .plugins {
+  flex: 1 1 150px;
+  min-width: 150px;
+  border-top: 0;
+  padding-top: 0;
+}
+.shaper__fx > .plugins > .label {
+  font-size: 11px;
+  margin: 0;
+}
+.shaper__fx .fxcol {
+  width: 60px;
+}
+.shaper__fx .fxcol.is-expanded {
+  width: auto;
+}
