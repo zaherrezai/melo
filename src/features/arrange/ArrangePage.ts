@@ -11,8 +11,8 @@ import { getSound, isDrumSound } from '../../audio/instruments';
 import { soundName } from '../../i18n/names';
 import presets from '../../audio/presets.json';
 import { store, newPattern, newTrack, placeWithStudioEffects } from '../../state/store';
-import { BEATS_PER_BAR, DEFAULT_SONG_BARS, MAX_ROWS, MAX_SONG_BARS, REGION_TYPES, defaultEffects, uid, type Clip, type EffectRegion, type RegionType, type SlideMode, type TrackKind } from '../../models';
-import { RegionLane, DRAG_REGION, findRegion, regionName } from './RegionLane';
+import { BEATS_PER_BAR, DEFAULT_SONG_BARS, MAX_ROWS, MAX_SONG_BARS, REGION_TYPES, defaultEffects, uid, type Clip, type EffectRegion, type SlideMode, type TrackKind } from '../../models';
+import { RegionLane, DRAG_REGION, findRegion, regionName, regionLabel, brushName, isFxBrush, type Brush } from './RegionLane';
 import { SoundShaper } from '../../components/SoundShaper';
 import { IconButton } from '../../components/IconButton';
 import { icon as iconSvg } from '../../components/icons';
@@ -47,7 +47,15 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
   let barW = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(localStorage.getItem('melo.arrangeZoom')) || 56));
   let snapOn = localStorage.getItem('melo.arrangeSnap') !== 'off';
   const snapBeats = () => (snapOn ? 1 : 0.25);
-  let brush: RegionType = (REGION_TYPES as string[]).includes(localStorage.getItem('melo.regionBrush') ?? '') ? (localStorage.getItem('melo.regionBrush') as RegionType) : 'filterClose';
+  // What drawing on a row's strip makes: a time effect, or an effect box ("fx:<plugin id>").
+  const savedBrush = localStorage.getItem('melo.regionBrush') ?? '';
+  let brush: Brush = (REGION_TYPES as string[]).includes(savedBrush) || (isFxBrush(savedBrush) && getPlugin(savedBrush.slice(3))) ? (savedBrush as Brush) : 'filterClose';
+  const setBrush = (b: Brush) => {
+    brush = b;
+    localStorage.setItem('melo.regionBrush', b);
+    renderLibrary();
+    toast(t('arrange.brushPicked', { fx: brushName(b) }));
+  };
   /** Clips picked together (Shift/Ctrl+click or a box drawn on empty rows). */
   const picked = new Set<string>();
   const pickedClips = () => project().clips.filter((c) => picked.has(c.id));
@@ -510,19 +518,6 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     });
   }
 
-  /** A click on an effect chip: the effect goes on the selected clip, else the selected row. */
-  function addEffectToSelection(pluginId: string) {
-    const plugin = getPlugin(pluginId);
-    if (!plugin) return;
-    const sel = store.ui.selection;
-    const clip = selectedClip();
-    const track = sel?.type === 'track' ? project().tracks.find((tr) => tr.id === sel.id) : undefined;
-    if (!clip && !track) return toast(t('arrange.pickTarget'));
-    const name = clip ? patternName(clip.patternId) : trackName(track!, project().tracks.indexOf(track!));
-    store.update(() => addPluginSlot(clip ? (clip.plugins ??= []) : (track!.plugins ??= []), plugin.id));
-    toast(t('toast.effectAdded', { fx: t(`plugin.${plugin.name}` as TextKey), target: name }));
-  }
-
   /** Effects you can drag onto rows and clips (desktop); the settings panels also have "Add effect". */
   function effectsStrip(): HTMLElement {
     const core = new Set(CORE_CHAIN.map((p) => p.id));
@@ -535,7 +530,14 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         .map((p) => {
           const chip = h(
             'button',
-            { type: 'button', class: 'chip fx-chip', draggable: 'true', title: t('arrange.effectsHint'), onClick: () => addEffectToSelection(p.id) },
+            {
+              type: 'button',
+              class: `chip fx-chip region-chip region--effect${brush === `fx:${p.id}` ? ' is-active' : ''}`,
+              draggable: 'true',
+              'aria-pressed': String(brush === `fx:${p.id}`),
+              title: t('arrange.effectsHint'),
+              onClick: () => setBrush(`fx:${p.id}`),
+            },
             h('span', { html: iconSvg(p.icon ?? 'sliders') }),
             t(`plugin.${p.name}` as TextKey),
           );
@@ -564,11 +566,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
             draggable: 'true',
             'aria-pressed': String(type === brush),
             title: t('arrange.timeEffectsHint'),
-            onClick: () => {
-              brush = type;
-              localStorage.setItem('melo.regionBrush', type);
-              renderLibrary();
-            },
+            onClick: () => setBrush(type),
           },
           h('span', { class: 'region-chip__swatch' }),
           regionName(type),
@@ -750,8 +748,15 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
           const pattern = project().patterns.find((p) => p.id === clip.patternId);
           if (!pattern) return null;
           const view = ClipView({ name: pattern.name, color, pattern, clip, selected: picked.has(clip.id) });
-          view.addEventListener('pointerdown', (e) =>
+          view.addEventListener('pointerdown', (e) => {
+            // A click on the clip that is already the only one picked opens its menu.
+            const wasOnlyPick = picked.size === 1 && picked.has(clip.id);
             startDrag(e, { kind: 'clip', clipId: clip.id }, pattern.name, color, (ev) => {
+              if (wasOnlyPick && !pickMode && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
+                const btn = canvasHost.querySelector<HTMLElement>(`.clip[data-clip="${clip.id}"] .clip__menu`);
+                if (btn) clipMenu(clip, view, btn);
+                return;
+              }
               if (pickMode || ev.shiftKey || ev.ctrlKey || ev.metaKey) {
                 // Add to (or take out of) the picked clips.
                 if (picked.has(clip.id)) picked.delete(clip.id);
@@ -764,8 +769,8 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
               picked.clear();
               picked.add(clip.id);
               store.setUi({ selection: { type: 'clip', id: clip.id } });
-            }),
-          );
+            });
+          });
           view.addEventListener('dblclick', () => editNotes(clip.patternId));
           const menuBtn = h('button', { type: 'button', class: 'clip__menu', title: t('arrange.clipMenu'), 'aria-label': t('arrange.clipMenu'), html: iconSvg('more') });
           menuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -856,6 +861,7 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
 
   function regionSettings(r: EffectRegion): HTMLElement {
     const bar = (beats: number) => +(beats / BEATS_PER_BAR + 1).toFixed(2);
+    if (r.type === 'effect' && r.plugin) return boxSettings(r, bar);
     const types = h(
       'div',
       { class: 'chip-row' },
@@ -883,6 +889,54 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
         h('p', { class: 'hint' }, t('region.where', { from: bar(r.start), len: +(r.length / BEATS_PER_BAR).toFixed(2) }), ' ', t('region.howTo')),
         types,
         amount,
+        h(
+          'div',
+          { class: 'button-row' },
+          Button({ label: t('arrange.duplicate'), icon: 'duplicate', onClick: duplicate }),
+          Button({ label: t('region.delete'), icon: 'trash', onClick: deleteSelected }),
+        ),
+      ],
+      { class: 'panel--settings' },
+    );
+  }
+
+  /** An effect box: which effect, its settings (square), how much, and where it is. */
+  function boxSettings(r: EffectRegion, bar: (beats: number) => number): HTMLElement {
+    const core = new Set(CORE_CHAIN.map((p) => p.id));
+    const kinds = h(
+      'div',
+      { class: 'chip-row' },
+      listPlugins('effect')
+        .filter((p) => !core.has(p.id))
+        .map((p) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class: `chip chip--small${p.id === r.plugin!.pluginId ? ' is-active' : ''}`,
+              'aria-pressed': String(p.id === r.plugin!.pluginId),
+              onClick: () => store.update(() => (r.plugin = { id: uid('s'), pluginId: p.id, params: {} })),
+            },
+            t(`plugin.${p.name}` as TextKey),
+          ),
+        ),
+    );
+    const slots = [r.plugin!];
+    const amount = MacroSlider({
+      label: t('region.amount'),
+      low: t('region.amount.low'),
+      high: t('region.amount.high'),
+      value: r.amount,
+      onInput: (v) => (r.amount = v),
+      onChange: () => store.update(() => undefined),
+    });
+    return Panel(
+      `${t('box.title')} · ${regionLabel(r)}`,
+      [
+        h('p', { class: 'hint' }, t('box.about')),
+        h('p', { class: 'hint' }, t('region.where', { from: bar(r.start), len: +(r.length / BEATS_PER_BAR).toFixed(2) }), ' ', t('region.howTo')),
+        kinds,
+        h('div', { class: 'box-settings' }, PluginSlots(slots, (structural) => store.update(() => undefined, structural ? 'project' : 'sound'), 'box.settings', { single: true }), amount),
         h(
           'div',
           { class: 'button-row' },

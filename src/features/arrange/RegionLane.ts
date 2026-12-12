@@ -2,6 +2,8 @@ import { h } from '../../components/dom';
 import { t, type TextKey } from '../../i18n';
 import { store } from '../../state/store';
 import { BEATS_PER_BAR, regionLayers, uid, type EffectRegion, type RegionType, type Track } from '../../models';
+import { getPlugin } from '../../audio/plugins/registry';
+import { DRAG_PLUGIN } from '../../components/PluginSlots';
 
 /** Drag data of a time-effect chip (effects strip → a row). */
 export const DRAG_REGION = 'application/x-melo-region';
@@ -11,13 +13,29 @@ const MOVE_THRESHOLD = 3;
 
 export const regionName = (type: RegionType) => t(`region.${type}` as TextKey);
 
+/**
+ * What drawing on a strip makes: a time effect ("fadeOut") or an ordinary effect box ("fx:melo.room").
+ */
+export type Brush = RegionType | `fx:${string}`;
+export const isFxBrush = (b: string): b is `fx:${string}` => b.startsWith('fx:');
+
+/** The name shown on a box or a chip. */
+export function brushName(b: Brush): string {
+  if (!isFxBrush(b)) return regionName(b);
+  const plugin = getPlugin(b.slice(3));
+  return plugin ? t(`plugin.${plugin.name}` as TextKey) : b.slice(3);
+}
+export const regionLabel = (r: EffectRegion) => (r.type === 'effect' && r.plugin ? brushName(`fx:${r.plugin.pluginId}`) : regionName(r.type));
+const regionClass = (b: Brush) => (isFxBrush(b) ? 'region--effect' : `region--${b}`);
+const brushOf = (r: EffectRegion): Brush => (r.type === 'effect' && r.plugin ? `fx:${r.plugin.pluginId}` : r.type);
+
 export interface RegionLaneProps {
   lane: HTMLElement; // the row's lane: the strip is added to it, and time-effect chips can be dropped on it
   track: Track;
   barWidth: number; // px
   snap: number; // beats
   selectedId: string | null;
-  brush: () => RegionType; // what drawing on the strip makes
+  brush: () => Brush; // what drawing on the strip makes
   onSelect: (id: string) => void;
 }
 
@@ -30,8 +48,11 @@ export function findRegion(id: string): { track: Track; region: EffectRegion } |
   return null;
 }
 
-export function addRegion(track: Track, type: RegionType, start: number, length: number): EffectRegion {
-  const region: EffectRegion = { id: uid('r'), type, start: Math.max(0, start), length: Math.max(0.25, length), amount: 0.8 };
+export function addRegion(track: Track, brush: Brush, start: number, length: number): EffectRegion {
+  const base = { id: uid('r'), start: Math.max(0, start), length: Math.max(0.25, length) };
+  const region: EffectRegion = isFxBrush(brush)
+    ? { ...base, type: 'effect', amount: 1, plugin: { id: uid('s'), pluginId: brush.slice(3), params: {} } }
+    : { ...base, type: brush, amount: 0.8 };
   store.update(() => (track.regions ??= []).push(region));
   return region;
 }
@@ -57,9 +78,9 @@ export function RegionLane(p: RegionLaneProps): HTMLElement {
   for (const r of p.track.regions ?? []) {
     const el = h(
       'div',
-      { class: `region region--${r.type}${r.id === p.selectedId ? ' is-selected' : ''}`, 'data-region': r.id, title: regionName(r.type) },
+      { class: `region ${regionClass(brushOf(r))}${r.id === p.selectedId ? ' is-selected' : ''}`, 'data-region': r.id, title: regionLabel(r) },
       h('span', { class: 'region__edge region__edge--start' }),
-      h('span', { class: 'region__name' }, regionName(r.type)),
+      h('span', { class: 'region__name' }, regionLabel(r)),
       h('span', { class: 'region__edge region__edge--end' }),
     );
     place(el, r.start, r.length);
@@ -82,7 +103,7 @@ export function RegionLane(p: RegionLaneProps): HTMLElement {
     if (!regEl) {
       // Draw a new region.
       const b0 = Math.max(0, Math.floor(beatAt(e.clientX) / p.snap) * p.snap);
-      const ghost = h('div', { class: `region region--${p.brush()} is-ghost` }, h('span', { class: 'region__name' }, regionName(p.brush())));
+      const ghost = h('div', { class: `region ${regionClass(p.brush())} is-ghost` }, h('span', { class: 'region__name' }, brushName(p.brush())));
       let span = { start: b0, length: BEATS_PER_BAR };
       place(ghost, span.start, span.length);
       strip.append(ghost);
@@ -143,6 +164,24 @@ export function RegionLane(p: RegionLaneProps): HTMLElement {
     };
     strip.addEventListener('pointermove', move);
     strip.addEventListener('pointerup', up, { once: true });
+  });
+
+  // An effect chip dropped on the strip: a one-bar effect box there (dropped elsewhere on the row, it goes on the row).
+  strip.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes(DRAG_PLUGIN)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    strip.classList.add('is-drop');
+  });
+  strip.addEventListener('dragleave', () => strip.classList.remove('is-drop'));
+  strip.addEventListener('drop', (e) => {
+    strip.classList.remove('is-drop');
+    const id = e.dataTransfer?.getData(DRAG_PLUGIN);
+    if (!id || !getPlugin(id)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const b = Math.max(0, Math.floor(beatAt(e.clientX) / p.snap) * p.snap);
+    p.onSelect(addRegion(p.track, `fx:${id}`, b, BEATS_PER_BAR).id);
   });
 
   // A time-effect chip dropped anywhere on the row: a one-bar region there.

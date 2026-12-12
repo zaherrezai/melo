@@ -1,3 +1,4 @@
+import type { PluginSlot } from '../audio/plugins/types';
 /**
  * An effect over a stretch of time on an Arrange row ("effect region"): placed anywhere,
  * moved by dragging, made longer or shorter from its edges. Independent of the clips under it.
@@ -16,7 +17,8 @@ export type RegionType =
   | 'pan'
   | 'echoThrow'
   | 'distort'
-  | 'crush';
+  | 'crush'
+  | 'effect'; // an ordinary effect (Room, Echo, Crunch…) that is on only inside the box: see EffectRegion.plugin
 
 export const REGION_TYPES: RegionType[] = ['slideUp', 'slideDown', 'tapeStop', 'filterClose', 'filterOpen', 'radio', 'fadeIn', 'fadeOut', 'stutter', 'gate', 'pan', 'echoThrow', 'distort', 'crush'];
 
@@ -26,7 +28,12 @@ export interface EffectRegion {
   start: number; // beats from the start of the song
   length: number; // beats
   amount: number; // 0..1, how strong
+  /** type 'effect': the effect and its settings (a plugin slot, like a row's extra effects). */
+  plugin?: PluginSlot;
 }
+
+/** Effect boxes are their own stages in the sound (one per box); time effects share layers of RegionFx. */
+export const isEffectBox = (r: EffectRegion) => r.type === 'effect';
 
 /**
  * Overlapping regions on one row go on separate layers (first free layer, in start order), so they

@@ -277,3 +277,14 @@ VST/AU plugins cannot run in a browser at all.
 - **Safe start** (`state/safeStart.ts`): localStorage `melo.guard` = 'boot' while starting (cleared after 4 s), 'play' while
   playing, cleared on pagehide. If set at start, a notice offers "Start with an empty song"; the song is kept in
   `melo.project.backup` and Settings → Save can bring it back.
+- **Round 11**: Region stages are per region (`RowRegions` in `audio/regions.ts`): each time effect gets a small `RegionFx`
+  with only the nodes its type needs; layers are display-only now. Measured: 6 overlapping time effects went from
+  1.2× real time (stutter, freeze) to ~0.3×. Instrument palette nodes are made only once the palette leaves the middle.
+- **Effect boxes**: `EffectRegion` type 'effect' with `plugin` (a PluginSlot). Effect chips in Arrange are brushes
+  (`melo.regionBrush` = 'fx:<plugin id>'): draw on the strip, or drop the chip on the strip; dropped on a clip or a row name it
+  is still added to the whole clip/row. Box stage = dry/effect crossfade by `amount` inside the box. Settings panel: effect
+  chips, the effect's square (PluginSlots with `single`), "how strong".
+- **Drums, per-drum sound**: `Pattern.drumFx[lane]` = Effects (palette + space/echo/grit/tone). Studio "How it sounds" in
+  drum mode edits only the picked drum row (hint when none). `LaneFx` in drums.ts is made only for a non-neutral drum.
+- Clips show their extra effects as tags; ⋯ is small and only visible on hover/selection (always faint on touch); a click on
+  the already-picked clip opens its menu. Arrange clip previews are one SVG path per clip. pagehide stops playback.

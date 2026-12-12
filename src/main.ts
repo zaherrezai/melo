@@ -74,6 +74,11 @@ engine.onPosition((_beat, playing) => {
   }
 });
 
+// Leaving the page stops the sound at once (no notes left queued in the audio thread).
+window.addEventListener('pagehide', () => {
+  if (engine.isPlaying) engine.stop();
+});
+
 // Audio may only start after a user gesture.
 window.addEventListener('pointerdown', () => void engine.unlock(), { once: true, capture: true });
 

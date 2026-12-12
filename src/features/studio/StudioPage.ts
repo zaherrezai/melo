@@ -24,7 +24,7 @@ import { store, newPattern } from '../../state/store';
 import { BEATS_PER_BAR, MAX_BARS, MAX_ROWS, uid, type Clip, type Note, type Pattern } from '../../models';
 import { PianoRoll, type LoopRange, type PianoRollHandle } from './PianoRoll';
 import { BeatGrid } from './BeatGrid';
-import { DRUM_GROUPS, DRUM_KEYS, DRUM_LANES, drumSetting, shownLanes, variantIds, type DrumKitOptions } from '../../audio/drums';
+import { DRUM_GROUPS, DRUM_KEYS, DRUM_LANES, drumSetting, shownLanes, variantIds, neutralDrumEffects, type DrumKitOptions } from '../../audio/drums';
 import { MacroSlider } from '../../components/MacroSlider';
 import { BEATS, type Beat } from '../../audio/beats';
 import { newTrack, placeWithStudioEffects } from '../../state/store';
@@ -359,6 +359,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       drumLaneId = drumLaneId === id ? null : id;
       beatGrid.render();
       renderDrumMix();
+      renderPalette();
     },
   });
   const drumMixHost = h('div', { class: 'drum-mix' });
@@ -766,7 +767,7 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
     store.update((p) => {
       const copy = structuredClone(d);
       if (existing) {
-        Object.assign(existing, { notes: copy.notes, bars: copy.bars, presetId: copy.presetId, soundParams: copy.soundParams, effects: copy.effects, plugins: copy.plugins, drumLanes: copy.drumLanes, swing: copy.swing });
+        Object.assign(existing, { notes: copy.notes, bars: copy.bars, presetId: copy.presetId, soundParams: copy.soundParams, effects: copy.effects, plugins: copy.plugins, drumLanes: copy.drumLanes, swing: copy.swing, drumFx: copy.drumFx });
         // Clips share these notes, so their length follows the clip.
         p.clips.filter((c) => c.patternId === existing.id).forEach((c) => (c.length = copy.bars));
       } else {
@@ -1202,12 +1203,20 @@ export function StudioPage(): { el: HTMLElement; dispose: () => void } {
       );
     };
     renderListenButton();
+    // Drums: "how it sounds" shapes only the drum row that is picked, never the whole beat.
+    const drumLane = drums() ? DRUM_LANES.find((l) => l.id === drumLaneId) : undefined;
+    if (drums() && !drumLane) {
+      paletteHost.replaceChildren(h('p', { class: 'hint shaper__drum-hint' }, t('drums.shapeHint')));
+      return;
+    }
+    const laneFx = drumLane ? ((d.drumFx ??= {})[drumLane.id] ??= neutralDrumEffects()) : null;
     paletteHost.replaceChildren(
       SoundShaper({
-        effects: d.effects,
-        plugins: d.plugins,
+        effects: laneFx ?? d.effects,
+        plugins: laneFx ? undefined : d.plugins,
         onChange: (structural) => store.update(() => undefined, structural ? 'project' : 'sound'),
         top: [
+          drumLane ? h('p', { class: 'shaper__target' }, t('drums.shaping', { drum: t(`drum.${drumLane.id}` as TextKey) })) : null,
           h(
             'div',
             { class: 'listen' },

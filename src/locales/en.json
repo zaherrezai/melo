@@ -493,7 +493,7 @@
   "param.pitch.pitch": "Semitones higher or lower.",
   "param.pitch.wet": "How much of the moved sound is mixed in.",
   "arrange.effectsStrip": "Effects",
-  "arrange.effectsHint": "Click a clip or row name, then an effect — or drag the effect onto a row or a clip.",
+  "arrange.effectsHint": "Pick an effect, then draw a box on the thin strip under a row: the effect plays only inside the box. Dragged onto a clip or a row name, it stays on the whole clip or row.",
   "plugins.titleClip": "Extra effects for this clip",
   "toast.effectAdded": "“{fx}” added to {target}.",
   "drumSound.real": "Recorded",
@@ -657,5 +657,11 @@
   "safe.backupHint": "A song was kept when Melo started safely.",
   "safe.restore": "Bring back the kept song",
   "safe.restored": "The kept song is back. The song you had open is now the kept one.",
-  "safe.restoreFailed": "The kept song could not be read."
+  "safe.restoreFailed": "The kept song could not be read.",
+  "drums.shapeHint": "Click a drum name in the beat (Kick, Snare, Hi-hat…) to shape just that drum here.",
+  "drums.shaping": "Shaping only: {drum}",
+  "box.title": "Effect box",
+  "box.about": "This effect is on only inside the box: drag it to move, drag its ends to make it longer or shorter. Overlapping boxes and time effects all play together.",
+  "box.settings": "The effect",
+  "arrange.brushPicked": "{fx}: now draw on the thin strip under a row, or drag the chip there."
 }

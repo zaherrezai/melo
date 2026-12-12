@@ -24,7 +24,7 @@ export function addPluginSlot(slots: PluginSlot[], pluginId: string, at = slots.
  * A list of plugin slots ("Extra effects") for the Studio, a row or the whole song.
  * onChange(true) = slots were added/removed/turned off (rebuild), onChange(false) = only values moved.
  */
-export function PluginSlots(slots: PluginSlot[], onChange: (structural: boolean) => void, title: TextKey = 'plugins.title'): HTMLElement {
+export function PluginSlots(slots: PluginSlot[], onChange: (structural: boolean) => void, title: TextKey = 'plugins.title', opts: { single?: boolean } = {}): HTMLElement {
   const list = h('div', { class: 'slots' });
   const core = new Set(CORE_CHAIN.map((p) => p.id));
 
@@ -38,9 +38,9 @@ export function PluginSlots(slots: PluginSlot[], onChange: (structural: boolean)
     const head = h(
       'div',
       { class: 'slot__head' },
-      h('span', { class: 'slot__grip', 'aria-hidden': 'true', title: t('plugins.dragToMove') }, '⋮⋮'),
+      opts.single ? null : h('span', { class: 'slot__grip', 'aria-hidden': 'true', title: t('plugins.dragToMove') }, '⋮⋮'),
       h('span', { class: 'slot__name' }, t(`plugin.${plugin.name}` as TextKey)),
-      IconButton({
+      opts.single ? null : IconButton({
         icon: slot.bypass ? 'mute' : 'volume',
         label: slot.bypass ? t('plugins.turnOn') : t('plugins.turnOff'),
         active: !!slot.bypass,
@@ -49,7 +49,7 @@ export function PluginSlots(slots: PluginSlot[], onChange: (structural: boolean)
           onChange(true);
         },
       }),
-      IconButton({ icon: 'trash', label: t('plugins.remove'), onClick: () => remove(index) }),
+      opts.single ? null : IconButton({ icon: 'trash', label: t('plugins.remove'), onClick: () => remove(index) }),
     );
     const adv = AdvancedPanel(
       [
@@ -103,7 +103,7 @@ export function PluginSlots(slots: PluginSlot[], onChange: (structural: boolean)
         },
       });
     }
-    const card = h('div', { class: `slot${slot.bypass ? ' is-off' : ''}`, draggable: 'true' }, head, simple, adv.el);
+    const card = h('div', { class: `slot${slot.bypass ? ' is-off' : ''}`, draggable: opts.single ? 'false' : 'true' }, head, simple, adv.el);
     // Drag a card (by its head) onto another card to change the order.
     card.addEventListener('dragstart', (e) => {
       if (!(e.target as HTMLElement).closest('.slot__head')) return void e.preventDefault();
@@ -166,7 +166,8 @@ export function PluginSlots(slots: PluginSlot[], onChange: (structural: boolean)
       ),
   });
 
-  const box = h('div', { class: 'plugins' }, h('h3', { class: 'label' }, t(title)), list, h('div', { class: 'button-row' }, addBtn));
+  const box = h('div', { class: 'plugins' }, h('h3', { class: 'label' }, t(title)), list, opts.single ? null : h('div', { class: 'button-row' }, addBtn));
+  if (opts.single) return box;
   // An effect dragged from the effects strip can be dropped anywhere on the list.
   box.addEventListener('dragover', (e) => {
     if (e.dataTransfer?.types.includes(DRAG_PLUGIN)) e.preventDefault();

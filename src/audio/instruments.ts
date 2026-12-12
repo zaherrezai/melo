@@ -1,9 +1,9 @@
 import * as Tone from 'tone';
 import presets from './presets.json';
 import type { PluginParam } from './plugins/types';
-import { createDrumKit, drumSamplesReady, loadDrumSamples, type DrumKitOptions } from './drums';
+import { createDrumKit, drumSamplesReady, loadDrumSamples, type DrumKitOptions, type DrumFx } from './drums';
 import { createFx, type FxType } from './fx';
-import { paletteChain, paletteParams, type SoundPalette } from './palette';
+import { isCentered, paletteChain, paletteParams, type SoundPalette } from './palette';
 
 /**
  * Sounds ("instruments"). Every card in the Sound panel is one SoundDef: built-in ones come
@@ -172,6 +172,8 @@ export interface Instrument {
   setParams(params: Record<string, number> | undefined): void;
   /** Sound Palette; new notes use it at once (Loop on = you hear every change). */
   setPalette(palette: SoundPalette | undefined): void;
+  /** Drum kits: each drum's own palette and effects. */
+  setDrumFx?(fx: DrumFx | undefined): void;
   /** True when a sample sound is played by a synth stand-in because its samples were not loaded yet. */
   readonly fallback?: boolean;
   releaseAll(): void;
@@ -180,33 +182,50 @@ export interface Instrument {
 
 const midiToHz = (m: number) => Tone.Frequency(m, 'midi').toFrequency();
 
-export function createInstrument(soundId: string, destination: Tone.InputNode, params?: Record<string, number>, palette?: SoundPalette): Instrument {
+export function createInstrument(soundId: string, destination: Tone.InputNode, params?: Record<string, number>, palette?: SoundPalette, drumFx?: DrumFx): Instrument {
   const sound = getSound(soundId);
-  // source -> tone (low-pass) -> smooth -> buzz -> shelf -> wobble -> volume -> destination
+  // source -> tone (low-pass) -> [smooth -> buzz -> shelf -> wobble] -> volume -> destination
+  // The bracketed palette part is only made once the palette is moved from the middle: those nodes run
+  // all the time, and with several instruments they made playback too heavy.
   const volume = new Tone.Volume(sound.volume).connect(destination);
-  const vibrato = new Tone.Vibrato({ frequency: 5, depth: 0, wet: 0 }).connect(volume);
-  const shelf = new Tone.Filter({ type: 'highshelf', frequency: 2500, gain: 0 }).connect(vibrato);
-  const buzz = new Tone.Chebyshev({ order: 3, wet: 0 }).connect(shelf);
-  const smooth = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0, rolloff: -12 }).connect(buzz);
-  const tone = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0.5 }).connect(smooth);
-  const paletteNodes = [vibrato, shelf, buzz, smooth];
+  const tone = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0.5 }).connect(volume);
+  let pc: { vibrato: Tone.Vibrato; shelf: Tone.Filter; buzz: Tone.Chebyshev; smooth: Tone.Filter } | null = null;
+  const ctx = Tone.getContext();
+  const makePaletteChain = () => {
+    const prev = Tone.getContext();
+    if (prev !== ctx) Tone.setContext(ctx);
+    try {
+      const vibrato = new Tone.Vibrato({ frequency: 5, depth: 0, wet: 0 }).connect(volume);
+      const shelf = new Tone.Filter({ type: 'highshelf', frequency: 2500, gain: 0 }).connect(vibrato);
+      const buzz = new Tone.Chebyshev({ order: 3, wet: 0 }).connect(shelf);
+      const smooth = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0, rolloff: -12 }).connect(buzz);
+      tone.disconnect();
+      tone.connect(smooth);
+      pc = { vibrato, shelf, buzz, smooth };
+    } finally {
+      if (prev !== ctx) Tone.setContext(prev);
+    }
+  };
   let user = params;
   let pal = palette;
   const value = (id: string) => paletteParams((k) => soundParamValue(sound, user, k), pal)(id);
   /** The parts every kind shares: palette chain, brightness and volume. */
   const applyCommon = () => {
-    const c = paletteChain(pal);
-    shelf.gain.rampTo(c.shelfDb, 0.05);
-    smooth.frequency.rampTo(c.smoothHz, 0.05);
-    buzz.wet.rampTo(c.buzz * 0.5, 0.05);
-    vibrato.frequency.rampTo(c.vibratoHz, 0.05);
-    vibrato.depth.rampTo(c.vibratoDepth, 0.05);
-    vibrato.wet.value = c.vibratoDepth > 0 ? 1 : 0;
+    if (!pc && !isCentered(pal)) makePaletteChain();
+    if (pc) {
+      const c = paletteChain(pal);
+      pc.shelf.gain.rampTo(c.shelfDb, 0.05);
+      pc.smooth.frequency.rampTo(c.smoothHz, 0.05);
+      pc.buzz.wet.rampTo(c.buzz * 0.5, 0.05);
+      pc.vibrato.frequency.rampTo(c.vibratoHz, 0.05);
+      pc.vibrato.depth.rampTo(c.vibratoDepth, 0.05);
+      pc.vibrato.wet.value = c.vibratoDepth > 0 ? 1 : 0;
+    }
     tone.frequency.rampTo(value('brightness'), 0.05);
     volume.volume.rampTo(sound.volume + value('volume'), 0.05);
   };
   const disposeChain = () => {
-    paletteNodes.forEach((n) => n.dispose());
+    if (pc) Object.values(pc).forEach((n) => n.dispose());
     tone.dispose();
     volume.dispose();
   };
@@ -214,6 +233,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
   if (sound.kind === 'drums') {
     const kit = createDrumKit(sound.options as DrumKitOptions, tone);
     kit.setMix(user);
+    kit.setFx(drumFx);
     applyCommon();
     return {
       trigger: (m, _d, t, vel) => kit.hit(m, t, vel),
@@ -229,6 +249,7 @@ export function createInstrument(soundId: string, destination: Tone.InputNode, p
         pal = p;
         applyCommon();
       },
+      setDrumFx: (fx) => kit.setFx(fx),
       releaseAll: () => undefined,
       dispose: () => {
         kit.dispose();

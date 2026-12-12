@@ -1,4 +1,7 @@
 import * as Tone from 'tone';
+import type { Effects } from '../models';
+import { EffectChain } from './effects';
+import { factor, isCentered, paletteChain } from './palette';
 
 /**
  * Drum kits: real recordings (Virtuosity Drums, CC0, public/samples/drums, made by scripts/build-drums.py)
@@ -412,9 +415,55 @@ export function drumSetting(kit: DrumKitOptions | undefined, user: Record<string
   };
 }
 
+/** A drum's own "how it sounds" (palette and effects), set in the Studio for one drum row. */
+export type DrumFx = Record<string, Effects>;
+
+/** Nothing changed: the drum plays as it is (no extra audio nodes are made). */
+export function isNeutralDrumFx(e: Effects | undefined): boolean {
+  return !e || (isCentered(e.palette) && !e.space && !e.echo && !e.grit && (e.tone ?? 1) >= 0.999 && !e.advanced);
+}
+export const neutralDrumEffects = (): Effects => ({ space: 0, echo: 0, grit: 0, tone: 1 });
+
+/** lane gain -> [smooth -> buzz -> shelf -> wobble] -> effects -> kit output; made only for a drum that has its own sound. */
+class LaneFx {
+  readonly input = new Tone.Gain(1);
+  private smooth = new Tone.Filter({ type: 'lowpass', frequency: 18000, Q: 0, rolloff: -12 });
+  private buzz = new Tone.Chebyshev({ order: 3, wet: 0 });
+  private shelf = new Tone.Filter({ type: 'highshelf', frequency: 2500, gain: 0 });
+  private vibrato = new Tone.Vibrato({ frequency: 5, depth: 0, wet: 0 });
+  private chain: EffectChain;
+
+  constructor(e: Effects, out: Tone.InputNode) {
+    this.chain = new EffectChain(e, out);
+    this.input.chain(this.smooth, this.buzz, this.shelf, this.vibrato, this.chain.input);
+    this.set(e);
+  }
+
+  set(e: Effects): void {
+    const c = paletteChain(e.palette);
+    this.smooth.frequency.rampTo(c.smoothHz, 0.05);
+    this.buzz.wet.rampTo(c.buzz * 0.5, 0.05);
+    this.shelf.gain.rampTo(c.shelfDb - (e.palette ? Math.max(0, (0.5 - e.palette.colour.y) * 2) * 18 : 0), 0.05); // dark = less top
+    this.vibrato.frequency.rampTo(c.vibratoHz, 0.05);
+    this.vibrato.depth.rampTo(c.vibratoDepth, 0.05);
+    this.vibrato.wet.value = c.vibratoDepth > 0 ? 1 : 0;
+    this.chain.apply(e);
+  }
+
+  ready(): Promise<void> {
+    return this.chain.ready();
+  }
+
+  dispose(): void {
+    [this.input, this.smooth, this.buzz, this.shelf, this.vibrato, this.chain].forEach((n) => n.dispose());
+  }
+}
+
 export interface DrumKit {
   hit(pitch: number, time: number, velocity: number): void;
   setMix(user: Record<string, number> | undefined): void;
+  /** Each drum's own palette and effects. */
+  setFx(fx: DrumFx | undefined): void;
   dispose(): void;
 }
 
@@ -426,7 +475,28 @@ export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.Inp
    * and made again when its sound is swapped.
    */
   const ctx = Tone.getContext();
-  const lanes = new Map<string, { variant: string; voice: Voice; gain: Tone.Gain }>();
+  const lanes = new Map<string, { variant: string; voice: Voice; gain: Tone.Gain; fx?: LaneFx }>();
+  let drumFx: DrumFx | undefined;
+  /** Routes a drum through its own sound when it has one (made in the kit's context, see build). */
+  const routeFx = (lane: string) => {
+    const l = lanes.get(lane);
+    if (!l) return;
+    const e = drumFx?.[lane];
+    if (isNeutralDrumFx(e)) {
+      if (l.fx) {
+        l.gain.disconnect();
+        l.gain.connect(out as Tone.ToneAudioNode);
+        const old = l.fx;
+        l.fx = undefined;
+        setTimeout(() => old.dispose(), 3000);
+      }
+      return;
+    }
+    if (l.fx) return l.fx.set(e!);
+    l.fx = new LaneFx(e!, out);
+    l.gain.disconnect();
+    l.gain.connect(l.fx.input);
+  };
 
   const laneVoice = (lane: string) => {
     const s = drumSetting(options, user, lane);
@@ -459,6 +529,7 @@ export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.Inp
       const gain = new Tone.Gain(Tone.dbToGain(s.vol)).connect(out as Tone.ToneAudioNode);
       l = { variant: s.variant, voice: DRUM_VARIANTS[lane][s.variant](gain), gain };
       lanes.set(lane, l);
+      routeFx(lane);
     }
   };
   // A drum cannot start before its previous hit (a live key press can come "before" scheduled hits): skip that hit.
@@ -482,7 +553,10 @@ export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.Inp
         open?.gain.gain.linearRampToValueAtTime(0, time + 0.02);
       }
       if (lane.id === 'openHat') l.gain.gain.setValueAtTime(Tone.dbToGain(s.vol), time);
-      safe(() => l.voice.hit(time, velocity, { tune: s.tune, decay: s.decay }));
+      // The palette's "short / long" stretches the drum's length.
+      const pal = drumFx?.[lane.id]?.palette;
+      const decay = pal ? Math.min(8, Math.max(0.05, s.decay * factor(0.5 + (pal.shape.y - 0.5) * 0.5))) : s.decay;
+      safe(() => l.voice.hit(time, velocity, { tune: s.tune, decay }));
     },
     setMix: (u) => {
       user = u;
@@ -492,10 +566,21 @@ export function createDrumKit(options: DrumKitOptions | undefined, out: Tone.Inp
         l.gain.gain.rampTo(Tone.dbToGain(s.vol), 0.05);
       }
     },
+    setFx: (fx) => {
+      drumFx = fx;
+      const current = Tone.getContext();
+      if (current !== ctx) Tone.setContext(ctx);
+      try {
+        for (const lane of lanes.keys()) routeFx(lane);
+      } finally {
+        if (current !== ctx) Tone.setContext(current);
+      }
+    },
     dispose: () =>
       lanes.forEach((l) => {
         l.voice.dispose();
         l.gain.dispose();
+        l.fx?.dispose();
       }),
   };
 }

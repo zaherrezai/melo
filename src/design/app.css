@@ -2268,3 +2268,82 @@ html[dir='rtl'] .advanced[open] > .advanced__summary::before {
 .safe-start {
   margin: var(--space-2) var(--space-3) 0;
 }
+
+/* ---------- clip: effect tags and a quiet menu button ---------- */
+.clip__tags {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow: hidden;
+  margin-top: 1px;
+}
+.clip__tag {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  line-height: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--clip-color) 45%, rgba(0, 0, 0, 0.35));
+  white-space: nowrap;
+}
+.clip__tag.is-off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.clip .clip__menu {
+  position: absolute;
+  top: -1px;
+  inset-inline-end: -2px;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.clip .clip__menu svg {
+  width: 12px;
+  height: 12px;
+}
+.clip:hover .clip__menu,
+.clip.is-selected .clip__menu,
+.clip .clip__menu:focus-visible {
+  opacity: 0.85;
+}
+.clip .clip__menu:hover {
+  opacity: 1;
+  color: var(--color-text);
+  background: rgba(0, 0, 0, 0.35);
+}
+@media (hover: none) {
+  .clip .clip__menu {
+    opacity: 0.6;
+  }
+}
+.clip__head .clip__marks {
+  margin-inline-end: 14px;
+}
+.shaper__target {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--color-accent);
+}
+.region--effect {
+  --region-color: #22d3ee;
+}
+.box-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.box-settings > :last-child {
+  flex: 1 1 220px;
+  max-width: 360px;
+  align-self: center;
+}

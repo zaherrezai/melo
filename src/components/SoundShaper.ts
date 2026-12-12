@@ -13,7 +13,7 @@ export interface SoundShaperProps {
   pluginsTitle?: TextKey;
   /** structural = slots added/removed (needs a re-render); otherwise a value moved. */
   onChange: (structural: boolean) => void;
-  top?: HTMLElement[]; // above the pads (e.g. "Listen to")
+  top?: (HTMLElement | null)[]; // above the pads (e.g. "Listen to")
   buttons?: HTMLElement[]; // next to "Back to the middle"
   hint?: string;
 }
