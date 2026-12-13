@@ -1,6 +1,6 @@
 // Melo service worker: makes the installed app open offline.
 // Pages are fetched from the network first (so updates arrive), everything else is cached on first use.
-const CACHE = 'melo-v27-mobile';
+const CACHE = 'melo-v28';
 const SHELL = ['./melody23.js','./melody24.css','./live23.js', './', './index.html', './manifest.webmanifest', './icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

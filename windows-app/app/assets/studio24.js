@@ -298,7 +298,7 @@ function Kf(id,out,params,palette,drums){
  dispose(){held.clear();voices.forEach(v=>{for(const node of [v.inst,v.input,v.dirt,v.eq,v.pan,v.gain])node?.dispose()});voices.clear()}}
 }
 function keyVoice13(samples,out,params){
- const ctx=out.context.rawContext,held=new Map(),bus=new G(1).connect(out);
+ const ctx=out.context.rawContext,held=new Map(),bus=new G({context:out.context,gain:1}).connect(out);
  const roots=Object.entries(samples||{}).map(([key,b])=>[Number.isFinite(+key)?+key:Nc(key).toMidi(),b]).filter(([key])=>Number.isFinite(key));
  function release(pitch,time){
  const v=held.get(pitch);if(!v)return;held.delete(pitch);
