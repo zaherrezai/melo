@@ -38,3 +38,4 @@ input.slide19{appearance:none;-webkit-appearance:none;background:transparent;hei
 .zoom .practice17[aria-pressed=true] svg{transform:rotate(90deg)}
 @media(prefers-reduced-motion:reduce){.zoom .practice17 svg{transition:none}}
 .panel--melody .active24{margin-inline-start:10px;color:var(--text);border-color:#5174c4;vertical-align:middle;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clipTitle13{display:inline-flex;align-items:center;gap:8px;min-width:0}.clipName13{font:inherit;font-size:13px;font-weight:400;height:28px;width:160px;max-width:40vw;padding:0 8px;color:var(--color-text);background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:6px}.clipName13:focus{outline:none;border-color:var(--color-accent)}
