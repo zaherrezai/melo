@@ -19,7 +19,7 @@ If Windows says "Windows protected your PC": click "More info" > "Run anyway" (t
 ۴. برای ضبط، دکمهٔ ضبط را بزن و وقتی مرورگر پرسید، اجازهٔ میکروفون را بده.
 ۵. برای نصب: در منوی مرورگر (Edge یا Chrome) گزینهٔ Install Melo را بزن.
 
-Melo v28 | German physical keyboard
+Melo 1.0.0 | German physical keyboard
 White keys: A S D F G H J K L Ö Ä #
 Upper row: W E R T Z U I O P Ü +
 Only positions between white notes with a black key play. Hover over the slider for active keys.

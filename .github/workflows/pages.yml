@@ -1,6 +1,6 @@
 name: Deploy Melo to GitHub Pages
 
-# Publishes the app in windows-app/app (the version the user edits and runs: v24+).
+# Publishes the app in windows-app/app.
 # Needs: repo public + Settings → Pages → Source: GitHub Actions.
 on:
   push:

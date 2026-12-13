@@ -198,8 +198,8 @@ It must be synchronous; a plugin that loads slowly returns a pass-through at onc
 ### Web Audio Modules (WAM 2.0) — planned
 `audio/plugins/wam.ts` is the adapter: it will load a WAM from a URL, wrap its `audioNode`
 into a `PluginInstance`, read its parameter list into `params`, and `registerPlugin()` it.
-Not implemented yet (steps are in the file's TODO). WAMs cannot load inside the Claude artifact
-viewer (it blocks code from other sites); they need the self-hosted app.
+Not implemented yet (steps are in the file's TODO). WAMs cannot load inside an embedded online
+preview (it blocks code from other sites); they need the self-hosted app.
 VST/AU plugins cannot run in a browser at all.
 
 ## Round 6: listening, zoom, long clips, clip effects
