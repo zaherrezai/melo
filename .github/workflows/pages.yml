@@ -1,8 +1,11 @@
 name: Deploy Melo to GitHub Pages
 
-# Off for now (the repo is private): run it by hand once the repo is public and Pages is on,
-# or put back:  push: { branches: [main] }
+# Publishes the app in windows-app/app (the version the user edits and runs: v24+).
+# Needs: repo public + Settings → Pages → Source: GitHub Actions.
 on:
+  push:
+    branches: [main]
+    paths: ['windows-app/app/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -15,25 +18,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
   deploy:
-    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+      - run: touch windows-app/app/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: windows-app/app
       - id: deployment
         uses: actions/deploy-pages@v4
