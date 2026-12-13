@@ -52,3 +52,25 @@ input:not([type=range]):not([type=checkbox]),select,textarea{font-size:16px!impo
 .panel--melody .panel__header{position:relative!important;top:auto!important}
 .roll.r19{max-width:100%}.r19 .roll__scroll{overscroll-behavior:contain}
 }
+
+/* Melo 1.0.1: responsive controls and independent timeline navigation */
+.studioPair[data-tabs101]{grid-template-columns:minmax(0,1fr)}
+.studioPair[data-tabs101]>.panel[hidden],.soundTabs101[hidden]{display:none!important}
+.soundMenu101,.soundTabs101{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.soundMenu101{padding:7px;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface)}
+.timelineScroll101{display:block;width:100%;height:28px;accent-color:var(--color-accent);margin:4px 0;touch-action:pan-y;cursor:ew-resize}
+.timelineScroll101:disabled{opacity:.45;cursor:default}
+@media (any-pointer:coarse),(max-width:800px){
+.mobile-note-tools{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0;align-items:center}
+.mobile-note-tools button{min-height:32px;min-width:32px;padding:4px 7px;border-radius:6px;background:var(--color-surface-2);color:var(--color-text);border:1px solid var(--color-border);font:600 11px system-ui}
+.mobile-note-tools button[aria-pressed=true]{background:#604dcc;color:white}
+.panel--melody .zoom{gap:3px;flex-wrap:wrap}
+.panel--melody .zoom__group{gap:2px;padding:2px;align-items:center;height:auto}
+.panel--melody .zoom .icon-btn,.panel--melody .zoom .switch19,.panel--melody .zoom__select{box-sizing:border-box;min-height:32px;height:32px;min-width:32px;max-height:32px;flex-shrink:0;align-self:center;background-clip:padding-box}
+.panel--melody .zoom .icon-btn{width:32px;padding:0}
+.panel--melody .zoom .switch19{font-size:11px;padding:0 6px}
+.panel--melody .zoom__select{min-width:48px;font-size:12px!important}
+.mergedTools .tb-group{height:auto;min-height:36px;align-items:center}
+.mergedTools .tb-group button,.canvas-bar button{box-sizing:border-box;min-height:32px;min-width:32px;height:32px;align-self:center;background-clip:padding-box}
+.timelineScroll101{height:36px}
+}

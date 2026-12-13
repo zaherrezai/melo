@@ -24,3 +24,20 @@
  update()
  new MutationObserver(update).observe(document.querySelector('#app'),{childList:true,subtree:true})
 })()
+
+// Keep the original sound controls mounted; only switch their visibility.
+;(()=>{
+ let open=false, selected=0;
+ function enhance(){
+ for(const pair of document.querySelectorAll('.studioPair:not([data-tabs101])')){
+ const panels=[pair.querySelector('.panel--shaper'),pair.querySelector('.panel--sound')];if(panels.some(p=>!p))continue;
+ pair.dataset.tabs101='1';const fa=document.documentElement.lang==='fa';
+ const header=document.createElement('div');header.className='soundMenu101';
+ const toggle=document.createElement('button');toggle.type='button';toggle.className='chip';
+ const tabs=document.createElement('div');tabs.className='soundTabs101';tabs.setAttribute('role','tablist');
+ const buttons=panels.map((panel,i)=>{const b=document.createElement('button');b.type='button';b.className='chip';b.setAttribute('role','tab');b.textContent=panel.querySelector('.panel__title').textContent;b.id='sound-tab-101-'+i;panel.id='sound-panel-101-'+i;b.setAttribute('aria-controls',panel.id);panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',b.id);b.onclick=()=>{selected=i;render()};tabs.append(b);return b});
+ function render(){toggle.textContent=(open?'▾ ':'▸ ')+(fa?'تنظیمات صدا':'Sound controls');toggle.setAttribute('aria-expanded',String(open));tabs.hidden=!open;panels.forEach((p,i)=>{p.hidden=!open||i!==selected;buttons[i].setAttribute('aria-selected',String(i===selected));buttons[i].classList.toggle('is-active',i===selected)})}
+ toggle.onclick=()=>{open=!open;render()};header.append(toggle,tabs);pair.prepend(header);render();
+ }}
+ new MutationObserver(enhance).observe(document.querySelector('#app'),{childList:true,subtree:true});enhance();
+})()

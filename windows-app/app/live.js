@@ -147,10 +147,14 @@ function layout(){
  let d=20
  p.style.width=p.style.height=d+'px';p.style.fontSize=Math.min(13,d*.72)+'px'
  })
- slide.min=0;slide.max=starts.length-1;slide.disabled=starts.length<2;slide.hidden=!turn&&!matchMedia("(any-pointer: coarse)").matches
+ slide.min=0;slide.max=starts.length-1;slide.disabled=starts.length<2;slide.hidden=!turn&&!matchMedia("(any-pointer: coarse), (max-width: 800px)").matches
  move(base)
 }
-const resize=new ResizeObserver(layout)
+const timeline=document.createElement('input');timeline.type='range';timeline.className='timelineScroll101';timeline.min=0;timeline.step=1;timeline.setAttribute('aria-label','Melody timeline position');timeline.title='Melody timeline position';
+function syncTimeline(){if(!sc||!roll?.isConnected)return;const max=Math.max(0,sc.scrollWidth-sc.clientWidth);timeline.max=max;timeline.disabled=max<1;timeline.value=Math.min(max,Math.max(0,sc.scrollLeft));}
+timeline.oninput=()=>{if(sc)sc.scrollLeft=Number(timeline.value)};
+const gridObserver=new ResizeObserver(syncTimeline);
+const resize=new ResizeObserver(()=>{layout();syncTimeline()})
 window.syncPianoIcon=key=>{if(!key)return;key.title=turn?"Rotate 90° · Piano on the left":"Rotate 90° · Piano below";key.setAttribute("aria-label",key.title);key.setAttribute("aria-pressed",String(turn))}
 window.resize19=n=>{height=Math.min(n,Math.max(420,innerHeight*.85));layout()};window.rotate19=()=>{
  if(!api().active())return
@@ -164,11 +168,11 @@ window.mount19=(host,mode)=>{
  if(!bar||!next)return
  bar.append(write,mic);window.syncWrite19()
  window.syncPianoIcon(bar.querySelector('.practice17'))
- if(next===roll){layout();return}
- resize.disconnect();roll=next;sc=roll.querySelector('.roll__scroll')
+ if(next===roll){roll.after(slide,timeline);layout();syncTimeline();return}
+ resize.disconnect();gridObserver.disconnect();roll=next;sc=roll.querySelector('.roll__scroll')
  roll.classList.add('r19');roll.classList.toggle('turn',turn)
  pins=['A','#'].map(label=>{let p=document.createElement('span');p.className='pin';p.textContent=label;roll.append(p);return p})
- roll.after(slide)
+ roll.after(slide,timeline);sc.addEventListener("scroll",syncTimeline,{passive:true});gridObserver.observe(roll.querySelector(".roll__grid"));gridObserver.observe(sc)
  roll.addEventListener('wheel',e=>{
  if(e.ctrlKey||e.metaKey)return
  e.preventDefault()
@@ -177,7 +181,7 @@ window.mount19=(host,mode)=>{
  sc.scrollLeft+=turn?-delta:delta
  }else move(starts[Math.max(0,Math.min(starts.length-1,starts.indexOf(base)+Math.sign(delta)*(turn?1:-1)))])
  },{passive:false})
- resize.observe(roll);layout()
+ resize.observe(roll);layout();syncTimeline()
 }
 new MutationObserver(()=>{if(stream&&(!roll?.isConnected||!api()?.active())){if(!api()?.active())stop()}}).observe(document.documentElement,{childList:true,subtree:true})
 })()
