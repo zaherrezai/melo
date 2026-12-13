@@ -39,3 +39,16 @@ input.slide19{appearance:none;-webkit-appearance:none;background:transparent;hei
 @media(prefers-reduced-motion:reduce){.zoom .practice17 svg{transition:none}}
 .panel--melody .active24{margin-inline-start:10px;color:var(--text);border-color:#5174c4;vertical-align:middle;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .clipTitle13{display:inline-flex;align-items:center;gap:8px;min-width:0}.clipName13{font:inherit;font-size:13px;font-weight:400;height:28px;width:160px;max-width:40vw;padding:0 8px;color:var(--color-text);background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:6px}.clipName13:focus{outline:none;border-color:var(--color-accent)}
+
+.mobile-note-tools,.mobile-drum-tools{display:none}
+@media (any-pointer:coarse){
+.mobile-note-tools,.mobile-drum-tools{display:flex;flex-wrap:wrap;gap:5px;padding:5px 0;align-items:center}
+.mobile-note-tools button,.mobile-drum-tools button{min-height:44px;min-width:44px;padding:5px 9px;border-radius:8px;background:var(--color-surface-2);color:var(--color-text);border:1px solid var(--color-border);font:600 12px system-ui}
+.mobile-note-tools button[aria-pressed=true],.mobile-drum-tools button[aria-pressed=true]{background:#604dcc;color:white}
+.panel--melody .zoom .icon-btn,.panel--melody .zoom .switch19,.panel--melody .zoom__select,.mergedTools .tb-group button,.canvas-bar button{min-height:44px;min-width:44px}
+.keyboard__svg,.beat__cell,.arrange__grid .clip,.arrange__ruler-hit,.roll__ruler,.region,.roll__grip{touch-action:none}
+input.slide19{height:44px}.tools11 .icon-btn,.tools11 .chip{min-height:44px;min-width:44px}.card11{flex-basis:190px}
+input:not([type=range]):not([type=checkbox]),select,textarea{font-size:16px!important}
+.panel--melody .panel__header{position:relative!important;top:auto!important}
+.roll.r19{max-width:100%}.r19 .roll__scroll{overscroll-behavior:contain}
+}

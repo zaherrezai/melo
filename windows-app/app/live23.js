@@ -20,7 +20,7 @@ function stop(){
 }
 async function listen(){
  if(stream||mic.getAttribute('aria-pressed')==='true')return stop()
- ctx??=new AudioContext();ctx.resume();mic.textContent="Live Mic";const token=++epoch,btn=mic
+ ctx??=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();mic.textContent="Live Mic";const token=++epoch,btn=mic
  btn.setAttribute('aria-pressed','true')
  try{
  const input=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}})
@@ -94,7 +94,7 @@ for(const type of ['keydown','keyup'])window.addEventListener(type,e=>{
  play(e.code,offset)
 },true)
 function move(n){
- if(!sc||!roll.isConnected)return
+ if(!sc||!roll.isConnected||!starts.length)return
  const [lo,hi]=api().range()
  base=starts.reduce((a,b)=>Math.abs(b-n)<Math.abs(a-n)?b:a);rebuild()
  slide.value=starts.indexOf(base)
@@ -147,7 +147,7 @@ function layout(){
  let d=20
  p.style.width=p.style.height=d+'px';p.style.fontSize=Math.min(13,d*.72)+'px'
  })
- slide.min=0;slide.max=starts.length-1;slide.disabled=starts.length<2;slide.hidden=!turn
+ slide.min=0;slide.max=starts.length-1;slide.disabled=starts.length<2;slide.hidden=!turn&&!matchMedia("(any-pointer: coarse)").matches
  move(base)
 }
 const resize=new ResizeObserver(layout)
