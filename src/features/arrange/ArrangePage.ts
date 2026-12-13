@@ -317,8 +317,17 @@ export function ArrangePage(): { el: HTMLElement; dispose: () => void } {
     const clip = selectedClip();
     if (!clip) return;
     store.update((p) => {
+      // First press: the clip + (times − 1) copies = times in all. Pressed again (copies already follow it):
+      // add `times` more after the last copy, so ×4 goes 1 → 4 → 8 → 12.
       let at = clip.start + clip.length;
-      for (let i = 1; i < times; i++) {
+      let add = times - 1;
+      for (;;) {
+        const next = p.clips.find((c) => c !== clip && c.trackId === clip.trackId && c.patternId === clip.patternId && Math.abs(c.start - at) < 1e-6);
+        if (!next) break;
+        at = next.start + next.length;
+        add = times;
+      }
+      for (let i = 0; i < add; i++) {
         const start = freeStart(clip.trackId, at, clip.length);
         if (start === null) break;
         // Repeats share the notes; slide starts off and effects are an independent copy.

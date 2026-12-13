@@ -8,6 +8,7 @@
  bar.dataset.enhanced='1'
  for(const group of bar.querySelectorAll('.zoom__group')){
  const axis=group.querySelector('.zoom__axis')
+ if(axis&&axis.textContent==='♪'){axis.innerHTML=icon('M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z');continue}
  if(group.querySelector('select')){
  axis.innerHTML=icon('M3 6h18M3 18h18M8 3v6M16 15v6M8 12h8')
  }else if(axis){
