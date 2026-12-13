@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#121316" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%276%27 fill=%27%235b8cff%27/%3E%3C/svg%3E" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Melo" />
+    <title>Melo</title>
+    <meta name="claude:search" content="Melo is a simple music-making web app: hum or load a recording and it turns the melody into notes on a piano roll. Pick an instrument sound and simple effects, save the melody as a clip, then drag clips onto rows to build a song. Dark, minimal studio-style interface, similar to a tiny beginner DAW." />
+    <script type="module" crossorigin src="./assets/studio24.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CyuE62PM.css">
+    <style>.beat{--beat-label-width:182px}.beat__label span:first-child{white-space:nowrap}.roll__note.picked{fill:#ffb632!important;fill-opacity:1;stroke:#fff;stroke-width:1.5px}.tb-target select{max-width:180px!important}</style>
+<style>
+.voicePanel{background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:10px;padding:10px 14px;min-width:0;font-size:12px}
+.voicePanel summary{cursor:pointer;font-weight:600;color:var(--color-accent)}
+.voiceRow{display:grid;grid-template-columns:100px repeat(6,minmax(0,1fr));gap:14px;align-items:center;padding:11px 0 4px}
+.voiceRow+.voiceRow{border-top:1px solid var(--color-border);margin-top:7px}
+.voiceRow label span,.voiceName{display:flex;align-items:center;gap:4px;justify-content:space-between}
+.voiceName{justify-content:flex-start;font-weight:600}.voiceRow input{accent-color:var(--color-accent)}
+.voiceRow input[type=range]{width:100%;margin:5px 0 0;direction:ltr;cursor:pointer}
+.voiceRow output{font-variant-numeric:tabular-nums;color:var(--color-accent)}
+.voiceRow.off label:not(.voiceName){opacity:.62}
+.roll__grid.paste-ready,.roll__grid.paste-ready *{cursor:crosshair!important}
+@media(max-width:980px){.voiceRow{grid-template-columns:repeat(3,minmax(0,1fr))}.voiceName{grid-column:1/-1}}
+</style>
+  <style>
+.meloChoice{font:inherit;font-size:13px;border:1px solid var(--color-border);border-radius:7px;background:var(--color-surface-2);color:var(--color-text);height:31px;padding:0 6px;max-width:100%;cursor:pointer}
+.meloBank{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 12px;background:var(--color-surface-2);border-radius:10px}
+.meloBank label{font-weight:600;font-size:13px;color:var(--color-accent)}.meloBank .hint{flex:1 1 270px;line-height:1.55;overflow-wrap:anywhere}
+</style><style>.studioPair{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:12px;align-items:stretch}
+.studioPair>.panel{padding:12px;gap:8px;min-width:0}
+.studioPair .panel__header,.studioPair .panel__actions{min-height:28px;flex-wrap:wrap}
+.studioPair .panel__body,.studioPair .stack,.studioPair .shaper__synth{min-width:0;max-width:100%}
+.studioPair .stack{gap:9px}
+.studioPair .chip,.studioPair .panel__body .btn{font-size:12px;padding:3px 8px;min-height:26px;height:auto}
+.studioPair .chips,.studioPair .shaper__cards{gap:5px}
+.studioPair .shaper__cards>.pcard:not(.is-expanded){width:clamp(92px,7vw,128px);padding:5px}
+.studioPair .shaper__cards>.fxcol:not(.is-expanded),.studioPair .fxcols>.fxcol:not(.is-expanded){width:clamp(50px,3.8vw,60px);padding:5px 1px}
+.studioPair .vs--main{width:46px}
+.studioPair .vs--main .vs__input{height:78px}
+.studioPair .fxcol__word{font-size:9px}
+.studioPair .shaper__more{gap:6px;padding-top:6px}
+.studioPair .fxcols{flex-wrap:wrap}
+.studioPair .shaper__bar{gap:4px}
+.studioPair .panel--sound .preset-grid{grid-template-columns:repeat(auto-fill,minmax(108px,1fr));max-height:300px;overflow:auto;align-content:start;scrollbar-width:thin}
+.studioPair .panel--sound .bankGrid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:6px}
+.studioPair .bankGrid .preset-card{min-height:40px;padding:7px 10px}
+.studioPair .bankGrid .preset-card__name{font-size:12px;text-align:start;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.studioPair .bankStrip select{flex:1;min-width:120px}
+.bankCurrent,.bankSources{padding:9px;border-radius:8px;background:var(--color-surface-2);font-size:12px;overflow-wrap:anywhere}
+.bankSources summary,.bankCurrent summary{cursor:pointer;color:var(--color-accent);padding:3px 0}
+.bankSources a{text-decoration:none}.bankSources .chips{margin:8px 0}
+.bankTabs{border-radius:8px;background:var(--color-bg);padding:3px}
+.app__top .toolbar.mergedTools{height:auto;max-height:none;min-height:46px;padding:4px 8px;gap:4px;flex-wrap:wrap;overflow:visible;--toolbar-group-gap:2px;--toolbar-group-button:29px;--toolbar-group-padding:2px;--toolbar-group-height:35px}
+.mergedTools .studioTools,.mergedTools .studioTools>.toolbar{display:contents}
+.mergedTools .tb-group{flex:none;gap:2px;padding:2px}
+.mergedTools .tb-group--low{display:flex}
+.mergedTools .tb-more{display:none}
+.mergedTools .tb-text-btn,.mergedTools .meloChoice,.mergedTools .tb-bars{font-size:12px;padding-inline:5px}
+.mergedTools .tb-group button{min-width:26px}
+.mergedTools .tb-target select{max-width:135px!important}
+.mergedTools .tb-group--end{margin-inline-start:auto}
+@media(max-width:1400px){.mergedTools .brand__name,.mergedTools .tb-bars>span{display:none}.studioPair .voiceRow{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.studioPair .voiceName{grid-column:1/-1}}
+@media(max-width:1100px){.studioPair{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:800px){.app__top .toolbar.mergedTools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.mergedTools .brand{flex:none}.studioPair>.panel{padding:8px}}
+</style><style>.toolbar--transport [data-group=preferences]{margin-inline-start:auto;order:30}
+.mergedTools .brand{order:-3}.mergedTools [data-group=tabs]{order:-2}.mergedTools .mode7{order:-1}
+.onlineBanks{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:7px}
+.onlinePack,.shotCell{display:grid;gap:4px;padding:8px;background:var(--color-surface-2);border:1px solid var(--color-border);border-radius:8px;font-size:12px}
+.onlinePack strong{grid-column:1;align-self:center}.onlinePack a{color:var(--color-accent);font-size:11px;grid-column:1;grid-row:2}.onlinePack button{grid-column:2;grid-row:1/3;align-self:center}
+.shotPlay{cursor:pointer;background:none;color:var(--color-text);text-align:start;font-size:12px;border:0;overflow-wrap:anywhere;padding:4px}
+.shotPlay:hover{color:var(--color-accent)}.drum-mix__sound select{max-width:min(42vw,310px)}
+.mergedTools .tb-target>span{display:inline}
+</style><style>.roll__grid,.roll__grid *{user-select:none;-webkit-user-drag:none;touch-action:none}.roll__grid .endGrip{cursor:ew-resize!important;fill:#0a1c3e55}.roll__grid .endGrip:hover{fill:#fff6}</style><style>
+.clipBox10 .clips,.library__list{max-height:min(32vh,290px);overflow-y:auto;overscroll-behavior:contain}
+.clipBox10 .clips{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.clipBox10 .clips__row{display:flex;flex-wrap:wrap;flex:none;gap:6px;padding:4px 8px;align-items:center}
+.clipBox10 .clips__row[hidden]{display:none!important}.clipBox10 .clips__info{flex:1}.clipBox10 input.input{max-width:180px}.clipBox10 input[type=checkbox]{accent-color:#618aff}
+.manager10{display:grid;gap:10px;margin-bottom:16px}.manager10 .chips{flex-wrap:wrap}.manager10 select{min-width:120px;flex:1;max-width:100%}.bankStrip select.meloChoice{width:100%;max-width:100%;flex:1}
+</style><style>
+ .cards11.library__list{display:flex;flex-flow:row nowrap;overflow:auto;max-height:none;padding:6px 0 8px;gap:10px}
+ .card11{flex:0 0 168px;min-width:0;background:var(--surface-2,#80808012);border-radius:9px}
+ .cards11 .card11[hidden]{display:none!important}.card11 .clip--library{width:100%;position:relative}
+ .tools11{display:flex;align-items:center;justify-content:space-evenly;padding:2px;gap:1px}
+ .tools11 .icon-btn,.tools11 .chip{width:28px;height:28px;min-width:0;padding:3px;justify-content:center}
+ .tools11 .icon-btn:nth-of-type(3):hover{color:#ff7373}
+ </style><style>:root{--roll-gutter-width:90px!important}.roll,.roll *{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important}.roll__grid[style*="grabbing"] *{cursor:grabbing!important}.zoom{flex-wrap:wrap}</style><link rel="stylesheet" href="./melody24.css"><script type="module" src="./melody23.js"></script></head>
+  <body>
+<script src="./live23.js"></script>
+    <div id="app"></div>
+  </body>
+</html>

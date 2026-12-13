@@ -1,0 +1,40 @@
+.panel--melody:has(.zoom__select)>.panel__header{
+ position:sticky;top:var(--melody-top,0px);z-index:5;flex-wrap:wrap;
+ background:var(--color-surface);margin:-7px calc(-1 * var(--panel-padding)) 0;
+ padding:7px var(--panel-padding);box-shadow:0 1px var(--color-border);height:auto;flex:none}
+.panel--melody .panel__actions{min-width:0;max-width:100%;flex-shrink:1}
+.panel--melody .zoom{gap:6px}
+.panel--melody .zoom__group{padding:2px;gap:2px;border-radius:10px;background:var(--color-bg)}
+.panel--melody .zoom .icon-btn{width:30px;height:30px;border-radius:7px;border:0;background:var(--color-surface);color:var(--color-text)}
+.panel--melody .zoom .icon-btn:hover:not(:disabled),.panel--melody:has(#freePiano[open]) .practice17{background:#604dcc;color:white}
+.panel--melody .zoom .icon-btn:disabled{opacity:.42}
+.panel--melody .zoom__axis{display:inline-flex;align-items:center;color:var(--color-text-muted);padding:0 5px}
+.panel--melody .zoom__select{appearance:none;cursor:pointer;height:30px;min-width:59px;font:600 13px system-ui;border:1px solid transparent;border-radius:7px;padding:0 19px 0 9px;background:var(--color-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M2 2l4 4 4-4' fill='none' stroke='%238d83df' stroke-width='2'/%3E%3C/svg%3E") right 5px center no-repeat}
+.panel--melody .zoom__select:hover,.panel--melody .zoom__select:focus-visible{border-color:#9182ee}
+.roll.r19{position:relative;display:block;isolation:isolate;direction:ltr}
+.r19 .roll__scroll{position:absolute;left:0;top:0;resize:none;min-height:0;overflow:hidden;transform-origin:0 0}
+.r19 .roll__gutter-wrap,.r19 .roll__grid-wrap{align-self:flex-start;box-sizing:content-box}
+.r19 .roll__gutter-wrap{z-index:3}
+.r19 .keyboard__svg text,.r19 .roll__ruler text{transform-box:fill-box;transform-origin:center}
+.r19.turn .keyboard__svg text,.r19.turn .roll__ruler text{transform:matrix(0,-1,-1,0,0,0)}
+.r19 .key.is-active,.r19 .key.is-pressed{fill:#8270fc}
+.r19 .pin{position:absolute;z-index:6;transform:translate(-50%,-50%);pointer-events:none;background:#3565ce;color:white;font:700 12px/1 system-ui;display:grid;place-items:center;border:1px solid white;box-shadow:0 1px 5px #0005;border-radius:50%}
+.panel--melody .zoom .switch19{font:600 12px system-ui;cursor:pointer;background:var(--color-bg);color:var(--color-text);border:1px solid var(--color-border);border-radius:8px;padding:0 10px;height:34px}
+.panel--melody .zoom .switch19[aria-pressed=true],.panel--melody .zoom .practice17[aria-pressed=true]{background:#604dcc;color:white}
+.panel--melody .zoom #voice[aria-pressed=true]{background:#08775f}
+.slide19{display:block;width:100%;margin:4px 0;accent-color:#927bff;cursor:ew-resize}
+.slide19[hidden]{display:none}
+.r19 .key--white{stroke-width:1.2}
+.r19 .key--black{rx:4px}
+.r19 .roll__grid-wrap{position:relative}
+input.slide19{appearance:none;-webkit-appearance:none;background:transparent;height:26px;padding:0;border:0;cursor:grab;--rail:#606575;--grip:linear-gradient(90deg,transparent 39%,#655b95 39% 42%,transparent 42% 48%,#655b95 48% 51%,transparent 51% 57%,#655b95 57% 60%,transparent 60%) center/100% 8px no-repeat,linear-gradient(#f1eeff,#bcb3ed)}
+.slide19:active{cursor:grabbing}
+.slide19::-webkit-slider-runnable-track{height:5px;background:var(--rail);border-radius:8px}
+.slide19::-moz-range-track{height:5px;background:var(--rail);border-radius:8px}
+.slide19::-moz-range-progress{background:transparent}
+.slide19::-webkit-slider-thumb{-webkit-appearance:none;width:46px;height:18px;margin-top:-6.5px;border:1px solid #9487da;border-radius:8px;box-shadow:0 2px 6px #0005;background:var(--grip)}
+.slide19::-moz-range-thumb{width:46px;height:18px;border:1px solid #9487da;border-radius:8px;box-shadow:0 2px 6px #0005;background:var(--grip)}
+.zoom .practice17 svg{transition:transform .22s ease;pointer-events:none}
+.zoom .practice17[aria-pressed=true] svg{transform:rotate(90deg)}
+@media(prefers-reduced-motion:reduce){.zoom .practice17 svg{transition:none}}
+.panel--melody .active24{margin-inline-start:10px;color:var(--text);border-color:#5174c4;vertical-align:middle;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
