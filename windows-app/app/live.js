@@ -163,8 +163,7 @@ window.resize19=n=>{height=Math.min(n,Math.max(420,innerHeight*.85));layout()};w
  api().scale(turn?(wide||{x:normal.x,y:7}):normal)
 }
 window.mount19=(host,mode)=>{
- if(mode!=='melody'){stop();clear();if(mode==='drums')drumMount(host);return}
- drumStop()
+ if(mode!=='melody'){stop();clear();return}
  const bar=host.querySelector('.zoom'),next=host.querySelector('.roll')
  if(!bar||!next)return
  bar.append(write,mic);window.syncWrite19()
@@ -184,53 +183,5 @@ window.mount19=(host,mode)=>{
  },{passive:false})
  resize.observe(roll);layout();syncTimeline()
 }
-// Live Mic for drums: every loud hit from the microphone plays (and, with writing on, writes) a drum.
-let dStream,dTimer,dEpoch=0
-const dMic=document.createElement('button')
-dMic.type='button';dMic.className='switch19';dMic.textContent='Live Mic';dMic.title='Live Mic · hit sounds into drums (low = kick, middle = snare, bright = hi-hat)';dMic.setAttribute('aria-pressed','false')
-dMic.onclick=()=>dStream||dMic.getAttribute('aria-pressed')==='true'?drumStop():drumListen()
-const dApi=()=>window.drum19
-function drumStop(){dEpoch++;clearInterval(dTimer);dStream?.getTracks().forEach(t=>t.stop());dStream=null;dMic.setAttribute('aria-pressed','false')}
-function lanePitch(kind){
- const rows=dApi()?.lanes()||[],target=dApi()?.target()
- if(target&&target!=='auto'){const row=rows.find(r=>r.id===target);if(row)return row.pitch}
- const order={kick:[/^kick/,/^lowTom/],snare:[/^snare/,/^clap/,/^rim/],hat:[/^closedHat/,/hat/i,/^shaker/]}[kind]
- for(const re of order){const row=rows.find(r=>re.test(r.id));if(row)return row.pitch}
- return rows[0]?.pitch
-}
-function hit(kind){
- const api=dApi(),n=lanePitch(kind);if(!api?.active()||n==null)return
- api.down(n);setTimeout(()=>api.up(n),90)
-}
-async function drumListen(){
- ctx??=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();const token=++dEpoch
- dMic.setAttribute('aria-pressed','true');dMic.textContent='Live Mic'
- try{
- const input=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false}})
- if(token!==dEpoch)return input.getTracks().forEach(t=>t.stop())
- dStream=input
- const a=ctx.createAnalyser();a.fftSize=1024;a.smoothingTimeConstant=0
- ctx.createMediaStreamSource(input).connect(a)
- const x=new Float32Array(a.fftSize),fq=new Float32Array(a.frequencyBinCount),bin=ctx.sampleRate/a.fftSize
- let env=0,last=0,pending=0
- dTimer=setInterval(()=>{
- a.getFloatTimeDomainData(x)
- let e=0;for(let i=x.length-256;i<x.length;i++)e+=x[i]*x[i];const rms=Math.sqrt(e/256),now=performance.now()
- if(pending&&now-pending>=12){
- pending=0;a.getFloatFrequencyData(fq)
- let sum=0,w=0;for(let i=1;i<fq.length;i++){const m=10**(fq[i]/20);sum+=m;w+=m*i*bin}
- const c=sum?w/sum:0
- hit(c<1100?'kick':c>4200?'hat':'snare')
- }else if(rms>.025&&rms>env*2.4&&now-last>110){last=now;pending=now}
- env=env*.85+rms*.15
- },8)
- }catch{drumStop();dMic.title='Mic unavailable · Retry';dMic.textContent='Mic !'}
-}
-function drumMount(host){
- const bar=host.querySelector('.zoom')||host.querySelector('.panel__actions')||host.querySelector('.panel__header')
- if(bar&&dMic.parentNode!==bar)bar.append(dMic)
-}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)drumStop()})
-new MutationObserver(()=>{if(dStream&&!dApi()?.active())drumStop()}).observe(document.documentElement,{childList:true,subtree:true})
 new MutationObserver(()=>{if(stream&&(!roll?.isConnected||!api()?.active())){if(!api()?.active())stop()}}).observe(document.documentElement,{childList:true,subtree:true})
 })()
