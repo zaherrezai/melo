@@ -12,6 +12,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Melo" />
     <title>Melo</title>
+    <script>/* iPhone audio: play even with the silent switch on, and wake audio that iOS paused */(()=>{try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch{}const all=new Set(),B=window.BaseAudioContext||window.AudioContext||window.webkitAudioContext;if(!B)return;for(const m of["createGain","createBufferSource"]){const o=B.prototype[m];if(o)B.prototype[m]=function(...a){all.add(this);return o.apply(this,a)}}const wake=()=>{for(const c of all)if(c.state!=="running"&&c.state!=="closed"&&c.resume)c.resume().catch(()=>{})};for(const t of["pointerdown","touchstart","touchend","keydown"])addEventListener(t,wake,{capture:true,passive:true});document.addEventListener("visibilitychange",()=>{if(!document.hidden)wake()})})()</script>
     <script type="module" crossorigin src="./assets/studio.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-CyuE62PM.css">
     <style>.beat{--beat-label-width:182px}.beat__label span:first-child{white-space:nowrap}.roll__note.picked{fill:#ffb632!important;fill-opacity:1;stroke:#fff;stroke-width:1.5px}.tb-target select{max-width:180px!important}</style>
