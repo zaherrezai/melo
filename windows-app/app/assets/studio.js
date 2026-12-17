@@ -878,6 +878,7 @@ function drawBank(){
 }
 function at(){
  sound24()
+ {let pk=null;try{pk=localStorage.getItem("melo.bankPick")}catch{}if(pk&&!r()){try{localStorage.removeItem("melo.bankPick")}catch{}bankOpen=true;bankId=pk;bankFilter="all"}}
  if(jump24&&!r()){jump24=false;requestAnimationFrame(()=>{
  const c=Se.querySelector(".preset-card.is-selected"),g=c?.closest(".preset-grid")
  if(g)g.scrollTop+=c.getBoundingClientRect().top-g.getBoundingClientRect().top-(g.clientHeight-c.offsetHeight)/2
@@ -960,7 +961,7 @@ function Se(e){let t=o().patterns.find(t=>t.id===e);t&&Z.update(e=>e.patterns.pu
  const tr=bankText,box=f("div",{class:"manager10"}),state=f("span",{class:"hint",role:"status"});let working=false;
  async function execute(fn){
  if(working)return;working=true;state.textContent=tr("Loading…","در حال بارگذاری…");render();
- try{const p=await fn();state.textContent=p?cm(p)+" ✓":""}catch(err){state.textContent=err.message;Q(err.message,"error")}finally{working=false;render()}
+ try{const p=await fn();state.textContent=p?cm(p)+" ✓":"";if(p){if(!p.drumBank)try{localStorage.setItem("melo.bankPick",p.id)}catch{}Q(p.drumBank?cm(p)+" ✓ → Studio · Drums · Drum Packs":E(`packs.added`,{name:cm(p)})+" (Synth Presets)")}}catch(err){state.textContent=err.message;Q(err.message,"error")}finally{working=false;render()}
  }
  function render(){
  const sections=[false,true].map(drums=>{
